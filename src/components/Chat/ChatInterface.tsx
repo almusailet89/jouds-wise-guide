@@ -320,7 +320,7 @@ const MessageBubble: React.FC<{
           >
             <ReactMarkdown
               components={{
-                a({ node, children, href, ...props }: any) {
+                a({ node: _node, children, href, ...props }: React.AnchorHTMLAttributes<HTMLAnchorElement> & { node?: unknown }) {
                   const safe = typeof href === 'string' && /^https?:\/\//.test(href) ? href : undefined;
                   return (
                     <a href={safe} target="_blank" rel="noopener noreferrer nofollow"
@@ -417,6 +417,10 @@ interface ChatInterfaceProps {
   onMessage?: (msg: string) => void;
 }
 
+// Photos / PDFs a user can attach to one message (read in the browser, never stored).
+const MAX_FILE_BYTES = 5 * 1024 * 1024;
+const ACCEPTED = ['image/png', 'image/jpeg', 'image/webp', 'image/gif', 'application/pdf'];
+
 export const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMessage }) => {
   const { canAccessFeature } = useSubscription();
   const { toast } = useToast();
@@ -479,8 +483,6 @@ export const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMessage }) => {
 
   // ── Send ──────────────────────────────────────────────────────────────────
   // ── Attach photos / PDFs (read in the browser, sent once, never stored) ─────
-  const MAX_FILE_BYTES = 5 * 1024 * 1024;
-  const ACCEPTED = ['image/png', 'image/jpeg', 'image/webp', 'image/gif', 'application/pdf'];
   const onPickFiles = useCallback(async (list: FileList | null) => {
     if (!list) return;
     const picked: ChatAttachment[] = [];

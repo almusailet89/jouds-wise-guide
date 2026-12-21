@@ -321,7 +321,7 @@ export const useChat = () => {
       let aiText: string = data?.message || 'مرحباً، أنا جود. كيف يمكنني مساعدتك؟';
       // Live web answers carry their sources — keep them with the message so they survive reloads.
       const sources: ChatSource[] = Array.isArray(data?.sources)
-        ? data.sources.filter((x: any) => x && typeof x.url === 'string' && x.url.startsWith('https://')).slice(0, 6)
+        ? (data.sources as ChatSource[]).filter((x) => x && typeof x.url === 'string' && x.url.startsWith('https://')).slice(0, 6)
         : [];
       if (sources.length && !voice_mode) {
         const clean = (t: string) => String(t || '').replace(/[[\]()]/g, ' ').trim().slice(0, 90);
