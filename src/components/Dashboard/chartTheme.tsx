@@ -1,21 +1,23 @@
 import React from 'react';
 import { cn } from '@/lib/utils';
 
+// Emerald/teal = positive, amber = spend/warning, sky + violet fill out categories.
+// Mid-tone hues read on both the near-black glass and the light theme.
 export const SERIES = {
-  income:  'hsl(var(--jood-teal-400))',
-  expense: 'hsl(var(--jood-warn))',
-  savings: 'hsl(var(--jood-gold-500))',
+  income:  '#10b981',
+  expense: '#f59e0b',
+  savings: '#38bdf8',
 } as const;
 
 export const PALETTE = [
-  'hsl(var(--jood-teal-400))',
-  'hsl(var(--jood-gold-400))',
-  'hsl(var(--jood-warn))',
-  'hsl(var(--jood-teal-300))',
-  'hsl(var(--jood-gold-300))',
-  'hsl(var(--jood-teal-600))',
-  'hsl(var(--jood-gold-700))',
-  'hsl(var(--jood-muted))',
+  '#10b981', // emerald
+  '#14b8a6', // teal
+  '#f59e0b', // amber
+  '#38bdf8', // sky
+  '#a78bfa', // violet
+  '#fb7185', // rose
+  '#a3e635', // lime
+  '#94a3b8', // slate
 ];
 
 export const AXIS_TICK = { fill: 'hsl(var(--muted-foreground))', fontSize: 11 };

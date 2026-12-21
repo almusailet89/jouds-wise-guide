@@ -38,7 +38,7 @@ const SettingsHub: React.FC<SettingsHubProps> = ({ onNavigate, onOpenProfile }) 
     <div className="space-y-4">
       {/* Sub-tab bar — scrollable on small screens */}
       <div className="overflow-x-auto pb-1 -mb-1">
-        <div className="flex gap-1 p-1 bg-muted/40 rounded-xl border border-border/30 w-fit min-w-full sm:min-w-0">
+        <div className="glass flex gap-1 p-1 rounded-2xl w-fit min-w-full sm:min-w-0">
           {TABS.map(({ value, label, icon: Icon }) => (
             <button
               key={value}
@@ -46,7 +46,7 @@ const SettingsHub: React.FC<SettingsHubProps> = ({ onNavigate, onOpenProfile }) 
               className={cn(
                 'flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-arabic transition-all duration-200 whitespace-nowrap flex-shrink-0',
                 active === value
-                  ? 'bg-card shadow-sm text-foreground font-semibold'
+                  ? 'bg-card shadow-sm text-foreground font-semibold dark:bg-teal-400/15 dark:text-teal-200 dark:shadow-[0_0_20px_-6px_rgb(45_212_191/0.6)]'
                   : 'text-muted-foreground hover:text-foreground',
               )}
             >
@@ -68,8 +68,8 @@ const SettingsHub: React.FC<SettingsHubProps> = ({ onNavigate, onOpenProfile }) 
         >
           {active === 'profile'       && (
             <div className="jood-card p-6 flex flex-col sm:flex-row items-center gap-4 text-center sm:text-start">
-              <div className="w-12 h-12 rounded-2xl bg-jood-gold-500/15 flex items-center justify-center flex-shrink-0">
-                <UserCog className="w-6 h-6 text-jood-gold-600 dark:text-jood-gold-300" />
+              <div className="w-12 h-12 rounded-2xl border border-teal-400/30 bg-teal-500/10 flex items-center justify-center flex-shrink-0">
+                <UserCog className="w-6 h-6 text-teal-600 dark:text-teal-300" />
               </div>
               <div className="flex-1 min-w-0">
                 <p className="font-arabic font-bold text-foreground">

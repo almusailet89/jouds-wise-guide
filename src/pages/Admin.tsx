@@ -23,6 +23,7 @@ import {
 } from 'lucide-react';
 import { useFeatureFlags } from '@/hooks/useFeatureFlags';
 import { cn } from '@/lib/utils';
+import { GlassCard, AnimatedNumber } from '@/components/ui/glass';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 interface SystemStats {
@@ -78,13 +79,18 @@ const DEFAULT_INTERVALS: BillingInterval[] = [
 // ─── Sub-components ───────────────────────────────────────────────────────────
 
 const StatCard = ({ label, value, sub, gold }: { label: string; value: string | number; sub?: string; gold?: boolean }) => (
-  <Card className={cn('border', gold ? 'border-amber-300/40 bg-amber-950/20' : 'border-white/10 bg-white/5')}>
-    <CardContent className="p-4">
-      <p className="text-white/60 text-xs mb-1">{label}</p>
-      <p className={cn('text-2xl font-bold', gold ? 'text-amber-300' : 'text-white')}>{value ?? '—'}</p>
-      {sub && <p className="text-white/40 text-xs mt-1">{sub}</p>}
-    </CardContent>
-  </Card>
+  <GlassCard
+    tone={gold ? 'warning' : 'brand'}
+    glow={!!gold}
+    className="relative overflow-hidden p-4"
+  >
+    <div aria-hidden className={cn('pointer-events-none absolute -top-8 -end-8 h-24 w-24 rounded-full blur-3xl opacity-25', gold ? 'bg-amber-400' : 'bg-teal-400')} />
+    <p className="relative text-white/60 text-xs mb-1">{label}</p>
+    <p className={cn('relative text-2xl font-bold tabular', gold ? 'text-amber-300' : 'text-white')}>
+      {typeof value === 'number' ? <AnimatedNumber value={value} /> : (value ?? '—')}
+    </p>
+    {sub && <p className="relative text-white/40 text-xs mt-1">{sub}</p>}
+  </GlassCard>
 );
 
 // ─── Overview tab ─────────────────────────────────────────────────────────────
@@ -277,7 +283,7 @@ const SupportTab = () => {
           <button key={t.id} onClick={() => setSelected(t)}
             className={cn(
               'text-left rounded-lg px-3 py-3 border transition-colors',
-              selected?.id === t.id ? 'bg-white/12 border-jood-gold-500/30' : 'bg-white/5 border-white/8 hover:bg-white/8',
+              selected?.id === t.id ? 'bg-white/12 border-teal-400/30' : 'bg-white/5 border-white/8 hover:bg-white/8',
             )}
           >
             <p className="text-white text-sm font-medium leading-tight mb-1">{t.user_name}</p>
@@ -359,7 +365,7 @@ const SupportTab = () => {
                 className="flex-1 bg-white/5 border-white/15 text-white placeholder-white/30 text-sm"
               />
               <Button size="sm" onClick={sendReply} disabled={sending}
-                className="bg-jood-gold-500 hover:bg-jood-gold-600 text-white px-3">
+                className="px-3">
                 <Send className="w-4 h-4" />
               </Button>
             </div>
@@ -560,7 +566,7 @@ const DiscountsTab = () => {
                 className="bg-white/5 border-white/15 text-white text-sm" />
             </div>
             <div className="col-span-2 flex items-end">
-              <Button onClick={create} disabled={saving} className="w-full bg-jood-gold-500 hover:bg-jood-gold-600 text-white">
+              <Button onClick={create} disabled={saving} className="w-full">
                 <Plus className="w-4 h-4 mr-1" /> {saving ? 'Creating…' : 'Create Code'}
               </Button>
             </div>
@@ -1081,7 +1087,7 @@ const LegalTab = () => {
             <CardTitle className="text-white text-sm">{doc === 'tos' ? 'Terms of Service' : 'Privacy Policy'}</CardTitle>
             <p className="text-white/30 text-xs mt-0.5">Live version: {versions[doc]}</p>
           </div>
-          <Button size="sm" className="bg-jood-gold-500 hover:bg-jood-gold-600 text-white h-7 text-xs"
+          <Button size="sm" className="h-7 text-xs"
             onClick={publish} disabled={saving || loading}>
             {saving ? 'Publishing…' : 'Publish New Version'}
           </Button>
@@ -1210,8 +1216,8 @@ const Admin = () => {
               className={cn(
                 'w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm transition-colors',
                 activeTab === key
-                  ? 'bg-amber-500/15 text-amber-300 font-semibold'
-                  : 'text-white/50 hover:text-white hover:bg-white/5',
+                  ? 'bg-teal-400/10 text-teal-200 font-semibold border border-teal-400/25 shadow-[0_0_24px_-8px_rgb(45_212_191/0.7)]'
+                  : 'text-white/50 hover:text-white hover:bg-white/5 border border-transparent',
               )}
             >
               <Icon className="w-4 h-4 flex-shrink-0" />

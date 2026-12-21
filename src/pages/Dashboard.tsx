@@ -124,6 +124,56 @@ const Fade: React.FC<{ children: React.ReactNode }> = ({ children }) => (
   </motion.div>
 );
 
+// ─── Desktop sidebar — slim vertical glass rail (icon + label) ────────────────
+const DesktopSidebar: React.FC<{
+  activeTab: string;
+  onTabChange: (t: string) => void;
+  flags: Record<string, boolean>;
+}> = ({ activeTab, onTabChange, flags }) => {
+  const { t } = useLanguage();
+  const NAV = buildNav(t).filter(item => flags[item.value] !== false);
+  return (
+    <aside className="hidden sm:flex sticky top-0 h-screen w-[88px] shrink-0 flex-col items-center glass rounded-none border-y-0 border-s-0 py-4">
+      <div className="mb-3 flex h-11 w-11 items-center justify-center overflow-hidden rounded-2xl border border-foreground/10 bg-foreground/5 shadow-[0_0_28px_-6px_rgb(45_212_191/0.5)]">
+        <JoodOrb mode="idle" size={40} withRings={false} />
+      </div>
+      <nav className="flex w-full flex-1 flex-col items-center gap-1.5 px-2" aria-label="Main">
+        {NAV.map(({ value, label, icon: Icon }) => {
+          const active = activeTab === value;
+          return (
+            <button
+              key={value}
+              onClick={() => onTabChange(value)}
+              aria-current={active ? 'page' : undefined}
+              className={cn(
+                'group relative flex w-full flex-col items-center gap-1 rounded-2xl px-1 py-2.5 transition-colors',
+                active ? 'text-teal-700 dark:text-teal-200' : 'text-muted-foreground hover:text-foreground hover:bg-foreground/5',
+              )}
+            >
+              {active && (
+                <motion.span
+                  layoutId="sidebar-active"
+                  className="absolute inset-0 rounded-2xl border border-teal-500/30 bg-teal-500/10 shadow-[0_0_28px_-6px_rgb(45_212_191/0.7),inset_0_1px_0_rgb(255_255_255/0.08)]"
+                  transition={{ type: 'spring', stiffness: 380, damping: 32 }}
+                />
+              )}
+              {active && (
+                <motion.span
+                  layoutId="sidebar-bar"
+                  className="absolute inset-y-3 -start-2 w-[3px] rounded-full bg-teal-400 shadow-[0_0_12px_rgb(45_212_191)]"
+                  transition={{ type: 'spring', stiffness: 380, damping: 32 }}
+                />
+              )}
+              <Icon className="relative h-5 w-5" strokeWidth={active ? 2.2 : 1.8} />
+              <span className="relative max-w-full truncate text-[10px] font-arabic font-medium leading-none">{label}</span>
+            </button>
+          );
+        })}
+      </nav>
+    </aside>
+  );
+};
+
 // ─── Mobile bottom nav bar ─────────────────────────────────────────────────────
 const MobileBottomNav: React.FC<{ activeTab: string; onTabChange: (t: string) => void; flags: Record<string, boolean> }> = ({ activeTab, onTabChange, flags }) => {
   const { t } = useLanguage();
@@ -139,12 +189,12 @@ const MobileBottomNav: React.FC<{ activeTab: string; onTabChange: (t: string) =>
             onClick={() => onTabChange(value)}
             className={cn(
               'relative flex flex-col items-center gap-1 px-2 py-1 rounded-xl transition-all duration-200 min-w-[52px]',
-              active ? 'text-jood-teal-700 dark:text-jood-gold-300' : 'text-muted-foreground',
+              active ? 'text-jood-teal-700 dark:text-teal-200' : 'text-muted-foreground',
             )}
           >
             <span className={cn(
               'flex items-center justify-center w-9 h-7 rounded-full transition-all duration-200',
-              active && 'bg-jood-gold-500/12 ring-1 ring-jood-gold-500/25 shadow-[0_0_10px_rgba(184,146,74,0.15)]',
+              active && 'bg-jood-gold-500/12 ring-1 ring-jood-gold-500/25 shadow-[0_0_10px_rgba(184,146,74,0.15)] dark:bg-teal-400/15 dark:ring-teal-400/30 dark:shadow-[0_0_16px_-2px_rgba(45,212,191,0.6)]',
             )}>
               <Icon className={cn('w-[18px] h-[18px] transition-transform duration-200', active && 'scale-105')} strokeWidth={active ? 2.2 : 1.8} />
             </span>
@@ -213,7 +263,11 @@ const Dashboard = () => {
   }, []);
 
   return (
-    <div className="min-h-screen jood-ambient flex flex-col" dir={dir}>
+    <div className="min-h-screen jood-ambient flex" dir={dir}>
+
+      <DesktopSidebar activeTab={activeTab} onTabChange={setActiveTab} flags={flags} />
+
+      <div className="flex-1 min-w-0 flex flex-col">
 
       {showOnboarding && (
         <Suspense fallback={null}>
@@ -260,11 +314,11 @@ const Dashboard = () => {
         <div className="mx-auto px-3 py-2 max-w-screen-2xl flex items-center gap-3">
 
           {/* Brand — living orb mark */}
-          <div className="flex items-center gap-2.5 flex-shrink-0">
+          <div className="flex items-center gap-2.5 flex-shrink-0 sm:hidden">
             <div className="w-9 h-9 rounded-full overflow-hidden flex items-center justify-center shadow-elegant">
               <JoodOrb mode="idle" size={36} withRings={false} />
             </div>
-            <div>
+            <div className="hidden min-[430px]:block sm:block">
               <h1 className="text-sm font-bold text-foreground font-arabic leading-none">جود AI</h1>
               <p className="hidden sm:block text-[10px] text-muted-foreground leading-none mt-0.5">{t('header.tagline')}</p>
             </div>
@@ -281,14 +335,14 @@ const Dashboard = () => {
           </div>
 
           {/* Right actions */}
-          <div className="flex items-center gap-2 mr-auto">
+          <div className="flex items-center gap-1 sm:gap-2 mr-auto">
             {/* Admin control centre — visible to admins only */}
             {isAdmin() && (
               <Button
                 variant="ghost"
                 size="sm"
                 onClick={() => navigate('/admin')}
-                className="h-8 gap-1.5 text-jood-gold-600 hover:text-jood-gold-700 hover:bg-jood-gold-500/10 border border-jood-gold-300/40 rounded-full ltr:pl-2 ltr:pr-3 rtl:pr-2 rtl:pl-3"
+                className="h-8 gap-1.5 text-amber-700 dark:text-amber-300 hover:bg-amber-500/10 border border-amber-500/30 rounded-full ltr:pl-2 ltr:pr-3 rtl:pr-2 rtl:pl-3"
                 title="Admin Control Centre"
               >
                 <ShieldCheck className="w-3.5 h-3.5" />
@@ -321,7 +375,7 @@ const Dashboard = () => {
               variant="ghost"
               size="sm"
               onClick={() => setMajlisOpen(true)}
-              className="h-8 gap-1.5 text-jood-gold-600 hover:text-jood-gold-700 hover:bg-jood-gold-500/10 border border-jood-gold-300/40 rounded-full ltr:pl-1 ltr:pr-3 rtl:pr-1 rtl:pl-3"
+              className="h-8 gap-1.5 text-teal-700 dark:text-teal-200 hover:bg-teal-500/10 border border-teal-500/30 dark:shadow-[0_0_20px_-6px_rgb(45_212_191/0.6)] rounded-full ltr:pl-1 ltr:pr-3 rtl:pr-1 rtl:pl-3"
             >
               <span className="w-6 h-6 rounded-full overflow-hidden flex items-center justify-center">
                 <JoodOrb mode="idle" size={24} withRings={false} />
@@ -371,30 +425,8 @@ const Dashboard = () => {
       </header>
 
       {/* ── Main ─────────────────────────────────────────────────────────────── */}
-      <div className="flex-1 flex flex-col max-w-screen-2xl mx-auto w-full pb-28 sm:pb-0">
+      <div className="flex-1 flex flex-col max-w-screen-xl mx-auto w-full pb-28 sm:pb-6">
         <Tabs value={activeTab} onValueChange={setActiveTab} className="flex-1 flex flex-col">
-
-          {/* Tab nav — desktop only; mobile uses bottom bar */}
-          <div className="hidden sm:block px-4 pt-4">
-            <div className="glass inline-flex rounded-2xl">
-            <TabsList className="bg-transparent h-auto p-1 gap-0.5 rounded-2xl">
-              {NAV.map(({ value, label, icon: Icon }) => (
-                <TabsTrigger
-                  key={value}
-                  value={value}
-                  className={cn(
-                    'gap-1.5 px-4 py-2 rounded-xl text-sm font-arabic transition-all duration-200',
-                    'data-[state=active]:bg-jood-teal-900 data-[state=active]:text-white data-[state=active]:shadow-elegant',
-                    'text-muted-foreground hover:text-foreground',
-                  )}
-                >
-                  <Icon className="w-4 h-4 flex-shrink-0" />
-                  <span className="hidden sm:inline">{label}</span>
-                </TabsTrigger>
-              ))}
-            </TabsList>
-            </div>
-          </div>
 
           {/* ── Home ──────────────────────────────────────────────────────── */}
           <TabsContent value="home" className="p-4 mt-0">
@@ -463,6 +495,7 @@ const Dashboard = () => {
           </TabsContent>
         </Tabs>
       </div>
+      </div>{/* /column */}
 
       {/* ── Mobile bottom nav ────────────────────────────────────────────────────── */}
       <MobileBottomNav activeTab={activeTab} onTabChange={setActiveTab} flags={flags} />

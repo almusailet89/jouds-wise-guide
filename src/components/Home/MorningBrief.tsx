@@ -104,8 +104,8 @@ export const MorningBrief: React.FC<Props> = ({ onActionClick }) => {
 
   if (loading && !brief) {
     return (
-      <Card className="p-5 bg-gradient-to-br from-jood-teal-900 via-jood-teal-800 to-jood-teal-900 border-jood-gold-500/30">
-        <div className="flex items-center gap-2 text-jood-gold-300/70">
+      <Card className="p-5 bg-gradient-to-br from-[#0d2421] via-[#0a1417] to-[#0a0a0f] border-teal-400/20">
+        <div className="flex items-center gap-2 text-teal-200/70">
           <Loader2 className="w-4 h-4 animate-spin" />
           <span className="text-xs font-arabic">{lang === 'ar' ? 'جود تُعِدّ موجزك…' : 'Jood is preparing your brief…'}</span>
         </div>
@@ -130,11 +130,13 @@ export const MorningBrief: React.FC<Props> = ({ onActionClick }) => {
         exit={{ opacity: 0, scale: 0.97 }}
         transition={{ duration: 0.4, ease: 'easeOut' }}
       >
-        <Card className="relative overflow-hidden bg-gradient-to-br from-jood-teal-900 via-jood-teal-800 to-jood-teal-900 border-jood-gold-500/30 shadow-luxury">
+        <Card className="relative overflow-hidden bg-gradient-to-br from-[#0d2421] via-[#0a1417] to-[#0a0a0f] border-teal-400/20 glow-teal">
 
           {/* Subtle ambient glow */}
           <div className="absolute inset-0 pointer-events-none">
-            <div className="absolute top-0 left-1/2 -translate-x-1/2 w-2/3 h-px bg-gradient-to-r from-transparent via-jood-gold-400/40 to-transparent" />
+            <div className="absolute top-0 left-1/2 -translate-x-1/2 w-2/3 h-px bg-gradient-to-r from-transparent via-teal-300/50 to-transparent" />
+            <div className="absolute -top-24 -end-16 h-56 w-56 rounded-full bg-emerald-500/20 blur-3xl" />
+            <div className="absolute -bottom-24 -start-16 h-48 w-48 rounded-full bg-teal-400/10 blur-3xl" />
           </div>
 
           <div className="relative z-10 p-5 md:p-6 space-y-4">
@@ -142,8 +144,8 @@ export const MorningBrief: React.FC<Props> = ({ onActionClick }) => {
             {/* ── Top bar ─────────────────────────────────────────────── */}
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
-                <Sparkles className="w-3.5 h-3.5 text-jood-gold-400" />
-                <span className="text-[10px] font-bold tracking-[0.15em] text-jood-gold-400 uppercase font-arabic">
+                <Sparkles className="w-3.5 h-3.5 text-teal-300" />
+                <span className="text-[10px] font-bold tracking-[0.15em] text-teal-300 uppercase font-arabic">
                   {lang === 'ar' ? 'موجز جود' : 'JOOD Brief'}
                 </span>
               </div>
@@ -196,7 +198,7 @@ export const MorningBrief: React.FC<Props> = ({ onActionClick }) => {
                   const label = (h as any).text_ar ?? h.text ?? '';
                   return (
                     <div key={i} className="flex items-center gap-1.5 rounded-full px-3 py-1 bg-white/10 border border-white/15 text-white text-xs font-arabic">
-                      <Icon className="w-3 h-3 text-jood-gold-400 flex-shrink-0" />
+                      <Icon className="w-3 h-3 text-teal-300 flex-shrink-0" />
                       {label}
                     </div>
                   );
@@ -218,7 +220,7 @@ export const MorningBrief: React.FC<Props> = ({ onActionClick }) => {
 
             {/* ── Closing CTA ──────────────────────────────────────────── */}
             <div className="border-t border-white/10 pt-3 space-y-0.5">
-              <p className="text-xs text-jood-gold-300/80 font-arabic" dir="rtl">
+              <p className="text-xs text-teal-200/80 font-arabic" dir="rtl">
                 {brief.suggested_action
                   ? `← ${brief.suggested_action}`
                   : 'لأي تعديل أو إضافة، كلّم جود ←'}
@@ -238,7 +240,7 @@ export const MorningBrief: React.FC<Props> = ({ onActionClick }) => {
                 size="sm"
                 className={cn(
                   'gap-1.5 font-arabic text-xs',
-                  'bg-jood-gold-500/90 hover:bg-jood-gold-400 text-jood-teal-900 font-bold shadow-md',
+                  'bg-gradient-to-br from-teal-400 to-emerald-500 hover:brightness-110 text-[#04120f] font-bold shadow-[0_0_20px_-6px_rgb(20_184_166/0.8)]',
                   'flex-1',
                 )}
               >
@@ -251,7 +253,7 @@ export const MorningBrief: React.FC<Props> = ({ onActionClick }) => {
               <Button
                 onClick={handleShare}
                 size="sm"
-                className="gap-1.5 font-arabic text-xs bg-jood-gold-500/90 hover:bg-jood-gold-400 text-jood-teal-900 font-bold shadow-md flex-1"
+                className="gap-1.5 font-arabic text-xs bg-gradient-to-br from-teal-400 to-emerald-500 hover:brightness-110 text-[#04120f] font-bold shadow-[0_0_20px_-6px_rgb(20_184_166/0.8)] flex-1"
               >
                 <Share2 className="w-3.5 h-3.5" />
                 {lang === 'ar' ? 'شارك اليوم' : 'Share Brief'}
@@ -260,7 +262,7 @@ export const MorningBrief: React.FC<Props> = ({ onActionClick }) => {
               {brief.suggested_action && onActionClick && (
                 <button
                   onClick={() => onActionClick(brief.highlights?.[0]?.kind)}
-                  className="p-2 rounded-md text-jood-gold-300 hover:text-jood-gold-200 hover:bg-white/10 transition"
+                  className="p-2 rounded-md text-teal-300 hover:text-teal-200 hover:bg-white/10 transition"
                   title={lang === 'ar' ? 'كلّم جود' : 'Ask Jood'}
                 >
                   <ThumbsUp className="w-3.5 h-3.5" />
