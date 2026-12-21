@@ -70,3 +70,33 @@ export async function checkAndIncrementRateLimit(
     return { limited: false, used: 0, limit, resetsAt };
   }
 }
+
+// Added Dec 2026 (cost guard): requests counted today (UTC) for an endpoint,
+// for one user or, without userId, for everyone. Fails open (returns 0).
+export async function dailyUsage(
+  supabase: SupabaseClient,
+  endpoint: string,
+  userId?: string,
+): Promise<number> {
+  const start = new Date();
+  start.setUTCHours(0, 0, 0, 0);
+  try {
+    let q = supabase
+      .from("endpoint_rate_limits")
+      .select("request_count")
+      .eq("endpoint", endpoint)
+      .gte("window_hour", start.toISOString());
+    if (userId) q = q.eq("user_id", userId);
+    const { data } = await q;
+    // deno-lint-ignore no-explicit-any
+    return (data ?? []).reduce((s: number, r: any) => s + (r?.request_count ?? 0), 0);
+  } catch {
+    return 0;
+  }
+}
+
+/** Positive integer from a Supabase secret, or the fallback. */
+export function envLimit(name: string, fallback: number): number {
+  const n = parseInt(Deno.env.get(name) ?? "", 10);
+  return Number.isFinite(n) && n >= 0 ? n : fallback;
+}

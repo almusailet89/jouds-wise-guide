@@ -1,6 +1,6 @@
 /**
  * jood-files — read photos and PDFs and answer about them (Dec 2026).
- * Signed-in users only; 20 requests per user per hour; up to 3 files, ~5 MB each.
+ * Signed-in users only; capped per user per hour/day and in total per day; up to 3 files, ~5 MB each.
  * Files are sent to OpenAI for this one answer and are never stored by JOOD.
  * Body: { message?: string, attachments: [{ name, mime, data(base64) }], context?: [{role, content}], lang?: "ar"|"en" }
  * Reply: { message, model_used }
@@ -9,10 +9,14 @@ import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.57.2";
 import { corsHeadersFor } from "../_shared/cors.ts";
 import { requireUser } from "../_shared/auth.ts";
-import { checkAndIncrementRateLimit } from "../_shared/rate-limit.ts";
+import { checkAndIncrementRateLimit, dailyUsage, envLimit } from "../_shared/rate-limit.ts";
 import { answerWithAttachments, validateAttachments } from "../_shared/openai.ts";
 
-const HOURLY_LIMIT = 20;
+// Cost guards (budget-limited launch). Change with Supabase secrets, no redeploy needed.
+const PREFIX = "JOOD_FILES";
+const HOURLY_LIMIT = envLimit(`${PREFIX}_PER_HOUR`, 5);        // per user
+const DAILY_PER_USER = envLimit(`${PREFIX}_PER_DAY`, 10);       // per user
+const DAILY_TOTAL = envLimit(`${PREFIX}_PER_DAY_TOTAL`, 25);   // all users together
 
 serve(async (req) => {
   const cors = corsHeadersFor(req);
@@ -49,6 +53,19 @@ serve(async (req) => {
     Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "",
     { auth: { persistSession: false } },
   );
+  const [usedToday, usedTotal] = await Promise.all([
+    dailyUsage(supabase, "jood-files", user.id),
+    dailyUsage(supabase, "jood-files"),
+  ]);
+  if (usedToday >= DAILY_PER_USER || usedTotal >= DAILY_TOTAL) {
+    return json({
+      message: english
+        ? "Today's limit for file reading is used up. It resets at 3 AM Riyadh time."
+        : "خلص حد قراءة الملفات لليوم، ويتجدد الساعة ٣ الفجر بتوقيت الرياض.",
+      sources: [],
+      limited: true,
+    });
+  }
   const rl = await checkAndIncrementRateLimit(supabase, user.id, "jood-files", HOURLY_LIMIT);
   if (rl.limited) {
     return json({
