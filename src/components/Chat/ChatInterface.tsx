@@ -25,11 +25,11 @@ import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import {
-  Volume2, Send, Mic, MicOff, Plus, MessageSquare,
+  Volume2, Send, Mic, MicOff, Plus, MessageSquare, Paperclip, FileText,
   Check, X, Edit3, Sparkles, Menu,
   Calendar, Mail, MessageCircle, CheckSquare, TrendingUp, Copy, Trash2,
 } from 'lucide-react';
-import { useChat } from '@/hooks/useChat';
+import { useChat, type ChatAttachment } from '@/hooks/useChat';
 import { useSubscription } from '@/hooks/useSubscription';
 import { useToast } from '@/hooks/use-toast';
 import { useLanguage } from '@/hooks/useLanguage';
@@ -320,6 +320,15 @@ const MessageBubble: React.FC<{
           >
             <ReactMarkdown
               components={{
+                a({ node, children, href, ...props }: any) {
+                  const safe = typeof href === 'string' && /^https?:\/\//.test(href) ? href : undefined;
+                  return (
+                    <a href={safe} target="_blank" rel="noopener noreferrer nofollow"
+                      className="text-jood-teal-600 dark:text-jood-teal-300 underline underline-offset-2 break-words" {...props}>
+                      {children}
+                    </a>
+                  );
+                },
                 code({ node, className, children, ...props }: any) {
                   const match = /language-(\w+)/.exec(className || '');
                   const isBlock = !props.inline;
@@ -423,6 +432,8 @@ export const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMessage }) => {
   const { memories } = useMemories();
 
   const [input, setInput]             = useState('');
+  const [files, setFiles]             = useState<ChatAttachment[]>([]);
+  const fileInputRef = useRef<HTMLInputElement>(null);
   const [sidebarOpen, setSidebarOpen] = useState(() => window.innerWidth >= 768);
   const [listening, setListening]     = useState(false);
   const bottomRef  = useRef<HTMLDivElement>(null);
@@ -466,16 +477,49 @@ export const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMessage }) => {
   }, [listening, toast]);
 
   // ── Send ──────────────────────────────────────────────────────────────────
+  // ── Attach photos / PDFs (read in the browser, sent once, never stored) ─────
+  const MAX_FILE_BYTES = 5 * 1024 * 1024;
+  const ACCEPTED = ['image/png', 'image/jpeg', 'image/webp', 'image/gif', 'application/pdf'];
+  const onPickFiles = useCallback(async (list: FileList | null) => {
+    if (!list) return;
+    const picked: ChatAttachment[] = [];
+    for (const f of Array.from(list)) {
+      if (files.length + picked.length >= 3) {
+        toast({ title: lang === 'ar' ? 'بحد أقصى ٣ ملفات في الرسالة' : 'Up to 3 files per message', variant: 'destructive' });
+        break;
+      }
+      if (!ACCEPTED.includes(f.type)) {
+        toast({ title: lang === 'ar' ? 'نوع الملف غير مدعوم' : 'File type not supported', description: lang === 'ar' ? 'أرسل صورة أو PDF' : 'Send a photo or a PDF', variant: 'destructive' });
+        continue;
+      }
+      if (f.size > MAX_FILE_BYTES) {
+        toast({ title: lang === 'ar' ? 'الملف أكبر من ٥ ميجا' : 'File is larger than 5 MB', description: f.name, variant: 'destructive' });
+        continue;
+      }
+      const data = await new Promise<string>((resolve, reject) => {
+        const r = new FileReader();
+        r.onload = () => resolve(String(r.result).split(',')[1] ?? '');
+        r.onerror = () => reject(r.error);
+        r.readAsDataURL(f);
+      }).catch(() => '');
+      if (data) picked.push({ name: f.name, mime: f.type, data, size: f.size });
+    }
+    if (picked.length) setFiles(prev => [...prev, ...picked].slice(0, 3));
+    if (fileInputRef.current) fileInputRef.current.value = '';
+  }, [files.length, lang, toast]);
+
   const handleSend = useCallback(async (customText?: string) => {
     const text = (customText ?? input).trim();
-    if (!text || loading) return;
+    const attachments = customText ? [] : files;
+    if ((!text && !attachments.length) || loading) return;
     if (!customText) {
       setInput('');
+      setFiles([]);
       if (inputRef.current) inputRef.current.style.height = 'auto';
     }
-    onMessage?.(text);
-    await sendMessage(text);
-  }, [input, loading, sendMessage, onMessage]);
+    if (text) onMessage?.(text);
+    await sendMessage(text, attachments.length ? { attachments } : undefined);
+  }, [input, files, loading, sendMessage, onMessage]);
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
     if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); handleSend(); }
@@ -733,6 +777,26 @@ export const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMessage }) => {
         {/* ── Input bar ─────────────────────────────────────────────────────── */}
         <div className="glass border-x-0 border-b-0 px-3 py-3 flex-shrink-0">
           <div className="max-w-3xl mx-auto">
+            {/* Attached files */}
+            {files.length > 0 && (
+              <div className="flex flex-wrap gap-2 mb-2" dir={dir}>
+                {files.map((f, i) => (
+                  <span key={`${f.name}-${i}`} className="inline-flex items-center gap-1.5 max-w-[220px] rounded-full border border-border/60 bg-muted/40 px-3 py-1 text-xs">
+                    {f.mime.startsWith('image/')
+                      ? <img src={`data:${f.mime};base64,${f.data}`} alt="" className="w-5 h-5 rounded object-cover" />
+                      : <FileText className="w-4 h-4 text-jood-teal-600" />}
+                    <span className="truncate">{f.name}</span>
+                    <button
+                      onClick={() => setFiles(prev => prev.filter((_, j) => j !== i))}
+                      aria-label={lang === 'ar' ? 'إزالة الملف' : 'Remove file'}
+                      className="text-muted-foreground hover:text-foreground"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </span>
+                ))}
+              </div>
+            )}
             <div className="flex items-end gap-2 bg-background border border-border/60 rounded-2xl px-3 py-2 shadow-sm focus-within:border-jood-teal-400/60 focus-within:shadow-md transition-all" dir="rtl">
 
               {/* Voice button */}
@@ -746,6 +810,25 @@ export const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMessage }) => {
                 )}
               >
                 {listening ? <MicOff className="w-5 h-5" /> : <Mic className="w-5 h-5" />}
+              </button>
+
+              {/* Attach photo / PDF */}
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept="image/png,image/jpeg,image/webp,image/gif,application/pdf"
+                multiple
+                className="hidden"
+                onChange={e => onPickFiles(e.target.files)}
+              />
+              <button
+                onClick={() => fileInputRef.current?.click()}
+                disabled={loading}
+                title={lang === 'ar' ? 'أرفق صورة أو PDF' : 'Attach a photo or PDF'}
+                aria-label={lang === 'ar' ? 'أرفق صورة أو PDF' : 'Attach a photo or PDF'}
+                className="w-10 h-10 flex-shrink-0 flex items-center justify-center rounded-xl text-muted-foreground hover:text-foreground hover:bg-muted/60 transition-all"
+              >
+                <Paperclip className="w-5 h-5" />
               </button>
 
               {/* Textarea — 16px font prevents iOS zoom */}
@@ -779,10 +862,10 @@ export const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMessage }) => {
               {/* Send button */}
               <button
                 onClick={() => handleSend()}
-                disabled={loading || !input.trim()}
+                disabled={loading || (!input.trim() && !files.length)}
                 className={cn(
                   'w-10 h-10 flex-shrink-0 flex items-center justify-center rounded-xl transition-all',
-                  input.trim() && !loading
+                  (input.trim() || files.length) && !loading
                     ? 'bg-jood-teal-700 text-white hover:bg-jood-teal-900 shadow-sm'
                     : 'text-muted-foreground/30 cursor-not-allowed',
                 )}

@@ -83,8 +83,22 @@ export interface ChatMessage {
   } | null;
 }
 
+// ─── File / photo attached to a chat message (sent once, never stored) ──────
+export interface ChatAttachment {
+  name: string;
+  /** image/png | image/jpeg | image/webp | image/gif | application/pdf */
+  mime: string;
+  /** base64 without the data: prefix */
+  data: string;
+  size: number;
+}
+
+export interface ChatSource { title: string; url: string }
+
 // ─── sendMessage options (replaces positional mode/pendingFunction args) ────────
 export interface SendMessageOpts {
+  /** Images / PDFs for Jood to read with this message */
+  attachments?: ChatAttachment[];
   /** Internal confirmation flow mode: 'commit' | 'preview' */
   mode?: string;
   /** Existing pending function for multi-turn confirmation */
@@ -111,6 +125,8 @@ export interface AIChatResponse {
   };
   /** Phase 4: navigation action — frontend should switch to this tab */
   navigate_to?: string;
+  /** Web pages Jood used for a live web search answer */
+  sources?: ChatSource[];
   mode?: string;
 }
 
@@ -226,8 +242,15 @@ export const useChat = () => {
     opts?: SendMessageOpts,
   ): Promise<AIChatResponse | undefined> => {
     if (!session || loading) return;
-    const messageText = text.trim();
-    if (!messageText) return;
+    const typedText = text.trim();
+    const attachments = opts?.attachments ?? [];
+    if (!typedText && !attachments.length) return;
+    // What Jood is asked (a file alone means "summarise this for me").
+    const promptText = typedText || 'لخّصي لي المرفق: أهم النقاط والأرقام والتواريخ والمطلوب مني.';
+    // What is shown and saved: the user's words plus file names (never the file itself).
+    const messageText = attachments.length
+      ? `${typedText || promptText}\n\n${attachments.map(a => `📎 ${a.name}`).join('\n')}`
+      : typedText;
 
     setLoading(true);
 
@@ -265,7 +288,10 @@ export const useChat = () => {
       // ── ai-chat edge function ──────────────────────────────────────────────
       const { data, error } = await supabase.functions.invoke('ai-chat', {
         body: {
-          message: messageText,
+          message: promptText,
+          attachments: attachments.length
+            ? attachments.map(({ name, mime, data }) => ({ name, mime, data }))
+            : undefined,
           context: contextMessages,
           session_id: sessionId,
           mode,
@@ -278,7 +304,15 @@ export const useChat = () => {
 
       if (error) throw error;
 
-      const aiText: string = data?.message || 'مرحباً، أنا جود. كيف يمكنني مساعدتك؟';
+      let aiText: string = data?.message || 'مرحباً، أنا جود. كيف يمكنني مساعدتك؟';
+      // Live web answers carry their sources — keep them with the message so they survive reloads.
+      const sources: ChatSource[] = Array.isArray(data?.sources)
+        ? data.sources.filter((x: any) => x && typeof x.url === 'string' && x.url.startsWith('https://')).slice(0, 6)
+        : [];
+      if (sources.length && !voice_mode) {
+        const clean = (t: string) => String(t || '').replace(/[[\]()]/g, ' ').trim().slice(0, 90);
+        aiText += `\n\n**المصادر · Sources**\n${sources.map((x, i) => `${i + 1}. [${clean(x.title) || new URL(x.url).hostname}](${x.url.replace(/\)/g, "%29").replace(/ /g, "%20")})`).join('\n')}`;
+      }
 
       const aiId = await saveMessage(sessionId!, 'assistant', aiText);
 
