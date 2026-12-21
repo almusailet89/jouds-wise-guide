@@ -1,10 +1,14 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.57.2";
 import { corsHeadersFor } from "../_shared/cors.ts";
+import { checkAndIncrementRateLimit } from "../_shared/rate-limit.ts";
 
-// ─── Saudi Dialect Vocabulary Normalisation ────────────────────────────────────
-// gpt-4o-transcribe handles Saudi dialect much better than whisper-1,
-// but this layer ensures perfectly colloquial terms map to MSA for GPT-4o.
+// 2026-12-21 security hardening: 300 transcriptions per user per hour and a
+// 25 MB audio cap (OpenAI's own file limit).
+
+const HOURLY_LIMIT = 300;
+const MAX_AUDIO_BYTES = 25 * 1024 * 1024;
+
 const SAUDI_VOCAB: [RegExp, string][] = [
   [/\bبكرة\b/g,              "غداً"],
   [/\bالحين\b/g,             "الآن"],
@@ -42,7 +46,6 @@ function normalizeSaudiDialect(text: string): string {
   return normalized;
 }
 
-// ─── Language detection ────────────────────────────────────────────────────────
 function detectLanguage(text: string): "ar" | "en" | "mixed" {
   const arabicChars = (text.match(/[؀-ۿ]/g) || []).length;
   const latinChars  = (text.match(/[a-zA-Z]/g) || []).length;
@@ -54,9 +57,6 @@ function detectLanguage(text: string): "ar" | "en" | "mixed" {
   return "mixed";
 }
 
-// ─── Saudi dialect prompt ──────────────────────────────────────────────────────
-// Primes transcription with Saudi vocabulary so the model picks correct spellings.
-// Works for both gpt-4o-transcribe and whisper-1.
 const SAUDI_PROMPT =
   "Saudi Arabic executive assistant — personal finance, tasks, planning, daily life. " +
   "Speaker uses Saudi dialect mixed naturally with English business/tech terms. " +
@@ -66,13 +66,11 @@ const SAUDI_PROMPT =
   "Finance: ريال (SAR), استثمار (investment), محفظة (portfolio), أسهم (stocks), كريبتو (crypto). " +
   "Preserve both Arabic and English words exactly as spoken.";
 
-// ═══════════════════════════════════════════════════════════════════════════════
 serve(async (req) => {
   const corsHeaders = { ...corsHeadersFor(req), "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type, x-stt-model" };
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
 
   try {
-    // ── Auth guard ─────────────────────────────────────────────────────────
     const authHeader = req.headers.get("Authorization");
     if (!authHeader) {
       return new Response(
@@ -94,20 +92,21 @@ serve(async (req) => {
       );
     }
 
+    const rl = await checkAndIncrementRateLimit(supabaseClient, userData.user.id, "whisper-transcribe", HOURLY_LIMIT);
+    if (rl.limited) {
+      return new Response(JSON.stringify({ error: "rate_limited", resets_at: rl.resetsAt, text: "", language: "ar" }), {
+        status: 429, headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
+    }
+
     const openaiKey = Deno.env.get("OPENAI_API_KEY");
     if (!openaiKey) throw new Error("OPENAI_API_KEY not configured");
 
-    // ── Determine STT model ────────────────────────────────────────────────
-    // Client can pass x-stt-model header to skip the DB lookup entirely (~100ms saved).
-    // gpt-4o-mini-transcribe: fastest, great accuracy for Saudi dialect voice chat
-    // gpt-4o-transcribe: highest accuracy, slightly slower
-    // whisper-1: legacy fallback
     const headerModel = req.headers.get("x-stt-model");
     let sttModel: string;
     if (headerModel && ["gpt-4o-transcribe", "gpt-4o-mini-transcribe", "whisper-1"].includes(headerModel)) {
       sttModel = headerModel;
     } else {
-      // Fall back to profile lookup only if no header sent
       const { data: profile } = await supabaseClient
         .from("profiles")
         .select("stt_model")
@@ -116,7 +115,6 @@ serve(async (req) => {
       sttModel = profile?.stt_model ?? "gpt-4o-mini-transcribe";
     }
 
-    // ── Parse audio from request ───────────────────────────────────────────
     let audioBytes: Uint8Array;
     let audioMimeType = "audio/webm";
     const contentType = req.headers.get("content-type") ?? "";
@@ -125,15 +123,17 @@ serve(async (req) => {
       const form = await req.formData();
       const file = form.get("audio") as File | null;
       if (!file) throw new Error("No audio file in form data");
+      if (file.size > MAX_AUDIO_BYTES) throw new Error("Audio is too large");
       audioBytes    = new Uint8Array(await file.arrayBuffer());
       audioMimeType = file.type || "audio/webm";
     } else {
       const body = await req.json();
-      if (!body.audio) throw new Error("No audio data provided");
+      if (!body.audio || typeof body.audio !== "string") throw new Error("No audio data provided");
+      if (body.audio.length > Math.ceil(MAX_AUDIO_BYTES * 4 / 3) + 4) throw new Error("Audio is too large");
       const binary = atob(body.audio);
       audioBytes    = new Uint8Array(binary.length);
       for (let i = 0; i < binary.length; i++) audioBytes[i] = binary.charCodeAt(i);
-      audioMimeType = body.mime_type ?? "audio/webm";
+      audioMimeType = typeof body.mime_type === "string" ? body.mime_type : "audio/webm";
     }
 
     const ext = audioMimeType.includes("mp4")  ? "mp4"
@@ -142,18 +142,12 @@ serve(async (req) => {
               : audioMimeType.includes("m4a")  ? "m4a"
               : "webm";
 
-    console.log(`[stt] model=${sttModel} ext=${ext} bytes=${audioBytes.length}`);
-
-    // ── Helper: call OpenAI transcription ──────────────────────────────────
     const transcribe = async (model: string, forceAr: boolean): Promise<string> => {
       const form = new FormData();
       form.append("file",            new Blob([audioBytes], { type: audioMimeType }), `audio.${ext}`);
       form.append("model",           model);
       form.append("prompt",          SAUDI_PROMPT);
       form.append("response_format", "json");
-      // KEY FIX: DO NOT force language="ar" for gpt-4o-transcribe.
-      // Saudi speakers mix Arabic + English — auto-detect handles this correctly.
-      // whisper-1 benefits from explicit "ar" hint for better dialect handling.
       if (forceAr) form.append("language", "ar");
 
       const res = await fetch("https://api.openai.com/v1/audio/transcriptions", {
@@ -169,13 +163,10 @@ serve(async (req) => {
       return data.text ?? "";
     };
 
-    // ── Primary transcription + whisper-1 fallback ─────────────────────────
     let rawTranscript = "";
     let engineUsed    = sttModel;
 
     try {
-      // gpt-4o-transcribe and gpt-4o-mini-transcribe: no language lock (auto-detect)
-      // whisper-1: force "ar" for Saudi dialect
       rawTranscript = await transcribe(sttModel, sttModel === "whisper-1");
     } catch (primaryErr) {
       console.warn(`[stt] ${sttModel} failed — falling back to whisper-1:`, primaryErr);
@@ -187,11 +178,8 @@ serve(async (req) => {
       }
     }
 
-    // ── Post-process ───────────────────────────────────────────────────────
     const detectedLang   = detectLanguage(rawTranscript);
     const normalizedText = normalizeSaudiDialect(rawTranscript);
-
-    console.log(`[stt] "${rawTranscript.slice(0, 80)}" → lang=${detectedLang} engine=${engineUsed}`);
 
     return new Response(
       JSON.stringify({

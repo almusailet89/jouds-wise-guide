@@ -1,11 +1,24 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { corsHeadersFor } from "../_shared/cors.ts";
+import { requireUser } from "../_shared/auth.ts";
+
+// 2026-12-21 security hardening: signed-in users only, at most 20 symbols,
+// symbols must look like ticker codes. Note: news below is still demo data.
+
+const SYMBOL_RE = /^[A-Za-z0-9.\-]{1,12}$/;
 
 serve(async (req) => {
   const corsHeaders = corsHeadersFor(req);
   if (req.method === 'OPTIONS') {
     return new Response(null, { headers: corsHeaders });
+  }
+
+  const user = await requireUser(req);
+  if (!user) {
+    return new Response(JSON.stringify({ error: 'Authorization required', news: {} }), {
+      status: 401, headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+    });
   }
 
   try {
@@ -19,12 +32,14 @@ serve(async (req) => {
     if (!symbols || !Array.isArray(symbols)) {
       throw new Error('Symbols array is required');
     }
+    if (symbols.length > 20 || !symbols.every((s: unknown) => typeof s === 'string' && SYMBOL_RE.test(s))) {
+      throw new Error('Invalid symbols');
+    }
 
-    const news = [];
+    const news: any[] = [];
 
-    // Check cache first for recent news (within last 4 hours)
     const fourHoursAgo = new Date(Date.now() - 4 * 60 * 60 * 1000);
-    
+
     const { data: cachedNews } = await supabase
       .from('news_cache')
       .select('*')
@@ -33,14 +48,12 @@ serve(async (req) => {
       .order('published_at', { ascending: false })
       .limit(3 * symbols.length);
 
-    const cachedSymbols = new Set(cachedNews?.map(n => n.symbol) || []);
-    const symbolsToFetch = symbols.filter(s => !cachedSymbols.has(s));
+    const cachedSymbols = new Set(cachedNews?.map((n: any) => n.symbol) || []);
+    const symbolsToFetch = symbols.filter((s: string) => !cachedSymbols.has(s));
 
-    // Fetch fresh news for symbols not in cache
     for (const symbol of symbolsToFetch) {
       try {
-        // For demo purposes, we'll create mock news data
-        // In a real implementation, you'd use APIs like NewsAPI, Alpha Vantage, or Financial Modeling Prep
+        // Demo data. A real implementation would call a news API here.
         const mockNews = [
           {
             symbol,
@@ -68,28 +81,19 @@ serve(async (req) => {
           }
         ];
 
-        // Store in cache
         for (const article of mockNews) {
           const { error } = await supabase
             .from('news_cache')
-            .insert({
-              ...article,
-              fetched_at: new Date().toISOString()
-            });
-
-          if (!error) {
-            news.push(article);
-          }
+            .insert({ ...article, fetched_at: new Date().toISOString() });
+          if (!error) news.push(article);
         }
-
       } catch (error) {
         console.error(`Error fetching news for ${symbol}:`, error);
       }
     }
 
-    // Add cached news to results
     if (cachedNews) {
-      news.push(...cachedNews.map(item => ({
+      news.push(...cachedNews.map((item: any) => ({
         symbol: item.symbol,
         title: item.title,
         source: item.source,
@@ -99,8 +103,7 @@ serve(async (req) => {
       })));
     }
 
-    // Group by symbol and limit to 3 per symbol
-    const groupedNews = symbols.reduce((acc, symbol) => {
+    const groupedNews = symbols.reduce((acc: Record<string, any[]>, symbol: string) => {
       acc[symbol] = news
         .filter(n => n.symbol === symbol)
         .sort((a, b) => new Date(b.published_at).getTime() - new Date(a.published_at).getTime())
@@ -108,19 +111,14 @@ serve(async (req) => {
       return acc;
     }, {} as Record<string, any[]>);
 
-    return new Response(JSON.stringify({ 
-      news: groupedNews 
-    }), {
+    return new Response(JSON.stringify({ news: groupedNews }), {
       headers: { ...corsHeaders, 'Content-Type': 'application/json' },
     });
 
   } catch (error) {
     console.error('Error in get-financial-news function:', error);
-    return new Response(JSON.stringify({ 
-      error: error.message,
-      news: {}
-    }), {
-      status: 500,
+    return new Response(JSON.stringify({ error: (error as Error).message, news: {} }), {
+      status: 400,
       headers: { ...corsHeaders, 'Content-Type': 'application/json' },
     });
   }
