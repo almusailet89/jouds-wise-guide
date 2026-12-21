@@ -25,7 +25,7 @@ import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import {
-  Volume2, Send, Mic, MicOff, Plus, MessageSquare, Paperclip, FileText,
+  Volume2, Send, Mic, MicOff, Plus, MessageSquare, Paperclip, FileText, Globe,
   Check, X, Edit3, Sparkles, Menu,
   Calendar, Mail, MessageCircle, CheckSquare, TrendingUp, Copy, Trash2,
 } from 'lucide-react';
@@ -433,6 +433,7 @@ export const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMessage }) => {
 
   const [input, setInput]             = useState('');
   const [files, setFiles]             = useState<ChatAttachment[]>([]);
+  const [webMode, setWebMode]         = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [sidebarOpen, setSidebarOpen] = useState(() => window.innerWidth >= 768);
   const [listening, setListening]     = useState(false);
@@ -518,8 +519,10 @@ export const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMessage }) => {
       if (inputRef.current) inputRef.current.style.height = 'auto';
     }
     if (text) onMessage?.(text);
-    await sendMessage(text, attachments.length ? { attachments } : undefined);
-  }, [input, files, loading, sendMessage, onMessage]);
+    await sendMessage(text, attachments.length
+      ? { attachments }
+      : webMode && !customText ? { web_search: true } : undefined);
+  }, [input, files, webMode, loading, sendMessage, onMessage]);
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
     if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); handleSend(); }
@@ -831,6 +834,23 @@ export const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMessage }) => {
                 <Paperclip className="w-5 h-5" />
               </button>
 
+              {/* Search the web (answers with sources) */}
+              <button
+                onClick={() => setWebMode(v => !v)}
+                disabled={loading}
+                aria-pressed={webMode}
+                title={lang === 'ar' ? 'ابحث في الإنترنت مع المصادر' : 'Search the web with sources'}
+                aria-label={lang === 'ar' ? 'ابحث في الإنترنت مع المصادر' : 'Search the web with sources'}
+                className={cn(
+                  'w-10 h-10 flex-shrink-0 flex items-center justify-center rounded-xl transition-all',
+                  webMode
+                    ? 'bg-jood-teal-700/15 text-jood-teal-600 dark:text-jood-teal-300 ring-1 ring-jood-teal-500/40'
+                    : 'text-muted-foreground hover:text-foreground hover:bg-muted/60',
+                )}
+              >
+                <Globe className="w-5 h-5" />
+              </button>
+
               {/* Textarea — 16px font prevents iOS zoom */}
               <Textarea
                 ref={inputRef}
@@ -840,6 +860,8 @@ export const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMessage }) => {
                 placeholder={
                   awaitingConfirmation
                     ? t('chat.input.edit')
+                    : webMode
+                    ? (lang === 'ar' ? 'اسأل وجود تبحث لك في الإنترنت…' : 'Ask, and Jood searches the web…')
                     : t('chat.input.placeholder')
                 }
                 disabled={loading}

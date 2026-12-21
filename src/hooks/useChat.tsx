@@ -99,6 +99,8 @@ export interface ChatSource { title: string; url: string }
 export interface SendMessageOpts {
   /** Images / PDFs for Jood to read with this message */
   attachments?: ChatAttachment[];
+  /** Answer from the live web, with sources */
+  web_search?: boolean;
   /** Internal confirmation flow mode: 'commit' | 'preview' */
   mode?: string;
   /** Existing pending function for multi-turn confirmation */
@@ -285,13 +287,25 @@ export const useChat = () => {
         .slice(-10)
         .map(m => ({ role: m.role, content: m.content }));
 
-      // ── ai-chat edge function ──────────────────────────────────────────────
-      const { data, error } = await supabase.functions.invoke('ai-chat', {
+      // ── Route: files → jood-files, web search → jood-search, else ai-chat ──
+      const authHeaders = { Authorization: `Bearer ${session.access_token}` };
+      const { data, error } = attachments.length
+        ? await supabase.functions.invoke('jood-files', {
+            body: {
+              message: typedText,
+              attachments: attachments.map(({ name, mime, data }) => ({ name, mime, data })),
+              context: contextMessages,
+            },
+            headers: authHeaders,
+          })
+        : opts?.web_search
+        ? await supabase.functions.invoke('jood-search', {
+            body: { query: promptText, voice_mode },
+            headers: authHeaders,
+          })
+        : await supabase.functions.invoke('ai-chat', {
         body: {
           message: promptText,
-          attachments: attachments.length
-            ? attachments.map(({ name, mime, data }) => ({ name, mime, data }))
-            : undefined,
           context: contextMessages,
           session_id: sessionId,
           mode,
