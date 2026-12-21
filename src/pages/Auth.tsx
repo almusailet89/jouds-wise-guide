@@ -97,7 +97,7 @@ export default function Auth() {
           transition={{ duration: 0.5 }}
           className="text-center mb-8"
         >
-          <div className="w-16 h-16 rounded-2xl bg-gradient-to-br from-jood-gold-500 to-amber-600 flex items-center justify-center mx-auto mb-4 shadow-gold">
+          <div className="w-16 h-16 rounded-2xl bg-gradient-to-br from-teal-400 to-emerald-500 flex items-center justify-center mx-auto mb-4 shadow-[0_0_40px_-6px_rgb(20_184_166/0.7)]">
             <Sparkles className="w-8 h-8 text-white" />
           </div>
           <h1 className="text-3xl font-bold text-foreground font-arabic mb-1">جود AI</h1>

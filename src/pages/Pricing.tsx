@@ -1,9 +1,11 @@
 import { useNavigate } from 'react-router-dom';
-import { ArrowRight, CheckCircle2 } from 'lucide-react';
+import { ArrowRight, Sparkles, Users, BellRing } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { JoodOrb } from '@/components/Voice/JoodOrb';
 import { useAuth } from '@/hooks/useAuth';
 import { useLanguage } from '@/hooks/useLanguage';
+import { Stagger, StaggerItem, GlassCard } from '@/components/ui/glass';
+import { cn } from '@/lib/utils';
 
 export default function Pricing() {
   const navigate = useNavigate();
@@ -31,7 +33,7 @@ export default function Pricing() {
       <main className="container mx-auto px-4 py-14">
         <div className="max-w-2xl mx-auto text-center">
           <div className="flex justify-center mb-5"><JoodOrb mode="idle" size={88} withRings={false} /></div>
-          <p className="text-sm font-arabic text-jood-gold-600 dark:text-jood-gold-300 mb-2">{ar ? 'نسخة تجريبية خاصة' : 'Private beta'}</p>
+          <p className="mb-2 inline-flex items-center gap-1.5 rounded-full border border-amber-500/30 bg-amber-500/10 px-3 py-1 text-xs font-arabic text-amber-700 dark:text-amber-300">{ar ? 'نسخة تجريبية خاصة' : 'Private beta'}</p>
           <h1 className="font-display text-3xl md:text-4xl font-semibold mb-3">
             {ar ? 'جود حالياً في نسخة تجريبية محدودة' : 'Jood is currently in private beta'}
           </h1>
@@ -41,15 +43,36 @@ export default function Pricing() {
               : 'We are testing chat, planning, reminders, and privacy with a small group before enabling paid subscriptions.'}
           </p>
 
-          <div className="jood-card p-6 text-start mb-7">
-            {benefits.map(item => (
-              <div key={item} className="flex items-start gap-3 py-2 font-arabic text-sm">
-                <CheckCircle2 className="w-5 h-5 text-jood-teal-600 flex-shrink-0" />
-                <span>{item}</span>
-              </div>
-            ))}
-          </div>
+        </div>
 
+        {/* Beta perks as gradient-bordered glass cards (the middle one is the featured card) */}
+        <Stagger className="mx-auto mb-10 mt-2 grid max-w-4xl gap-5 md:grid-cols-3">
+          {benefits.map((item, i) => {
+            const Icon = [Sparkles, Users, BellRing][i] ?? Sparkles;
+            const featured = i === 1;
+            return (
+              <StaggerItem key={item} className={cn(featured && 'md:-mt-3 md:mb-3')}>
+                <GlassCard
+                  tone={featured ? 'brand' : 'neutral'}
+                  glow={featured}
+                  className={cn('gradient-border h-full p-6 text-start', featured && 'bg-white/[0.07]')}
+                >
+                  <span className={cn(
+                    'mb-4 flex h-11 w-11 items-center justify-center rounded-2xl border',
+                    featured
+                      ? 'border-teal-400/40 bg-teal-500/15 text-teal-600 dark:text-teal-200 shadow-[0_0_28px_-6px_rgb(45_212_191/0.7)]'
+                      : 'border-foreground/10 bg-foreground/5 text-foreground/80',
+                  )}>
+                    <Icon className="h-5 w-5" />
+                  </span>
+                  <p className="font-arabic text-sm font-semibold leading-7 text-foreground">{item}</p>
+                </GlassCard>
+              </StaggerItem>
+            );
+          })}
+        </Stagger>
+
+        <div className="max-w-2xl mx-auto text-center">
           <Button size="lg" onClick={() => navigate(user ? '/dashboard' : '/auth')} className="jood-btn-primary px-8">
             {user ? (ar ? 'افتح جود' : 'Open Jood') : (ar ? 'انضم للنسخة التجريبية' : 'Join the beta')}
           </Button>

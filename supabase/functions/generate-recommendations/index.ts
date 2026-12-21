@@ -1,6 +1,9 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.57.2";
 import { corsHeadersFor } from "../_shared/cors.ts";
+import { checkAndIncrementRateLimit } from "../_shared/rate-limit.ts";
+
+// 2026-12-21 security hardening: 10 generations per user per hour.
 
 const ANTHROPIC_API = 'https://api.anthropic.com/v1/messages';
 const MODEL = 'claude-haiku-4-5-20251001';
@@ -30,7 +33,13 @@ serve(async (req) => {
 
   const userId = user.id;
 
-  // ── Gather context in parallel ───────────────────────────────────────────────
+  const rl = await checkAndIncrementRateLimit(supabase, userId, 'generate-recommendations', 10);
+  if (rl.limited) {
+    return new Response(JSON.stringify({ error: 'rate_limited', resets_at: rl.resetsAt }), {
+      status: 429, headers: { ...cors, 'Content-Type': 'application/json' },
+    });
+  }
+
   const [
     memoryRes, moodRes, tasksRes, habitsRes,
     finRes, goalsRes, portfolioRes,
@@ -44,24 +53,22 @@ serve(async (req) => {
     supabase.from('portfolio_holdings').select('symbol,name,asset_type,quantity,avg_price,current_price').eq('user_id', userId).limit(15),
   ]);
 
-  // ── Summarise financials (no advice — facts only) ────────────────────────────
   const txns = finRes.data ?? [];
-  const income = txns.filter(t => t.type === 'income').reduce((s, t) => s + (t.amount ?? 0), 0);
-  const expenses = txns.filter(t => t.type === 'expense').reduce((s, t) => s + (t.amount ?? 0), 0);
-  const savings = txns.filter(t => t.type === 'savings').reduce((s, t) => s + (t.amount ?? 0), 0);
+  const income = txns.filter((t: any) => t.type === 'income').reduce((s: number, t: any) => s + (t.amount ?? 0), 0);
+  const expenses = txns.filter((t: any) => t.type === 'expense').reduce((s: number, t: any) => s + (t.amount ?? 0), 0);
+  const savings = txns.filter((t: any) => t.type === 'savings').reduce((s: number, t: any) => s + (t.amount ?? 0), 0);
   const catBreakdown: Record<string, number> = {};
-  txns.filter(t => t.type === 'expense').forEach(t => {
+  txns.filter((t: any) => t.type === 'expense').forEach((t: any) => {
     catBreakdown[t.category ?? 'other'] = (catBreakdown[t.category ?? 'other'] ?? 0) + t.amount;
   });
   const topCats = Object.entries(catBreakdown).sort((a, b) => b[1] - a[1]).slice(0, 5);
 
   const portfolio = portfolioRes.data ?? [];
-  const portfolioValue = portfolio.reduce((s, h) => s + (h.quantity ?? 0) * (h.current_price ?? h.avg_price ?? 0), 0);
-  const portfolioCost  = portfolio.reduce((s, h) => s + (h.quantity ?? 0) * (h.avg_price ?? 0), 0);
+  const portfolioValue = portfolio.reduce((s: number, h: any) => s + (h.quantity ?? 0) * (h.current_price ?? h.avg_price ?? 0), 0);
+  const portfolioCost  = portfolio.reduce((s: number, h: any) => s + (h.quantity ?? 0) * (h.avg_price ?? 0), 0);
 
-  // ── Mood trend ───────────────────────────────────────────────────────────────
   const moods = moodRes.data ?? [];
-  const avgMood = moods.length ? (moods.reduce((s, m) => s + (m.score ?? 5), 0) / moods.length).toFixed(1) : null;
+  const avgMood = moods.length ? (moods.reduce((s: number, m: any) => s + (m.score ?? 5), 0) / moods.length).toFixed(1) : null;
   const moodTrend = moods.length >= 2
     ? (moods[0].score > moods[moods.length - 1].score ? 'improving' : moods[0].score < moods[moods.length - 1].score ? 'declining' : 'stable')
     : 'unknown';
@@ -79,14 +86,13 @@ serve(async (req) => {
     goals: goalsRes.data ?? [],
     portfolio: {
       holdings_count: portfolio.length,
-      asset_types: [...new Set(portfolio.map(h => h.asset_type))],
+      asset_types: [...new Set(portfolio.map((h: any) => h.asset_type))],
       total_value: Math.round(portfolioValue),
       total_cost: Math.round(portfolioCost),
       pnl_pct: portfolioCost > 0 ? (((portfolioValue - portfolioCost) / portfolioCost) * 100).toFixed(1) : null,
     },
   };
 
-  // ── Call Claude ──────────────────────────────────────────────────────────────
   const apiKey = Deno.env.get('ANTHROPIC_API_KEY');
   if (!apiKey) return new Response(JSON.stringify({ error: 'no api key' }), { status: 500, headers: cors });
 
@@ -142,7 +148,7 @@ Rules:
     const kind = r.kind ?? 'planning';
     return {
       user_id: userId,
-      scope: kind,  // required not-null column
+      scope: kind,
       kind,
       title: r.title ?? '',
       body: r.body ?? null,
@@ -153,8 +159,6 @@ Rules:
     };
   });
 
-  // Replace the previous active batch only when a non-empty new batch exists.
-  // Keeping multiple active generations produced duplicate and stale advice.
   if (rows.length > 0) {
     await supabase.from('ai_recommendations')
       .delete()
