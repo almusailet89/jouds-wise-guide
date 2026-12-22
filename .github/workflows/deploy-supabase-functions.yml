@@ -1,0 +1,32 @@
+name: Deploy Supabase functions
+
+# Manual only: Actions tab → "Deploy Supabase functions" → Run workflow.
+# Needs one repository secret: SUPABASE_ACCESS_TOKEN (Supabase → Account → Access Tokens).
+# Deploying from the repo keeps production identical to the code that was reviewed.
+on:
+  workflow_dispatch:
+    inputs:
+      functions:
+        description: "Function names separated by spaces"
+        required: true
+        default: "ai-chat"
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    env:
+      SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+      PROJECT_REF: neadnclykbukvmlquepg
+    steps:
+      - uses: actions/checkout@v4
+      - uses: supabase/setup-cli@v1
+        with:
+          version: latest
+      - name: Deploy
+        env:
+          FUNCTIONS: ${{ github.event.inputs.functions }}
+        run: |
+          for fn in $FUNCTIONS; do
+            case "$fn" in *[!a-z0-9-]*) echo "bad name: $fn"; exit 1;; esac
+            supabase functions deploy "$fn" --project-ref "$PROJECT_REF"
+          done
