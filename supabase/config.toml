@@ -82,3 +82,25 @@ verify_jwt = true
 
 [functions.admin-keys]
 verify_jwt = true
+
+[functions.ameera-tts]
+verify_jwt = true
+
+[functions.admin-stats]
+verify_jwt = true
+
+[functions.elevenlabs-agent-sign]
+verify_jwt = true
+
+[functions.generate-recommendations]
+verify_jwt = true
+
+[functions.hijri-convert]
+verify_jwt = true
+
+[functions.prayer-times]
+verify_jwt = true
+
+# Called by the ElevenLabs agent, which sends its own shared secret.
+[functions.jood-agent-tools]
+verify_jwt = false

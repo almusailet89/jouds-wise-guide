@@ -54,11 +54,11 @@ Server functions to redeploy when you change the secret:
 - The ElevenLabs voice agent's prompt and tool list are configured in ElevenLabs, not here. The webhook refuses finance tools, but the agent may still try to call them until its tool list is edited there.
 - A Supabase function only changes when it is deployed.
 
-## Live server state (checked 23 Dec 2026): do not bulk-deploy
+## Live server state: merging to `main` deploys the server
 
-The live functions are **ahead of this repo**. On 22 Dec 2026 a pilot change replaced several with "feature_off" stubs (HTTP 503) straight on Supabase.
+On 23 Dec 2026 every function in `supabase/functions` was redeployed from `main` seconds after a
+merge, replacing versions that had only been changed on Supabase. Treat a merge as a server deploy:
+**anything that must stay live has to be in this repo.** A 503 stub made by hand on Supabase will not last.
 
-- **Finance:** `manage-finance`, `manage-portfolio`, `get-financial-insights`, `get-financial-news`, `zakat-calc`, `refresh-prices` and `finance-actions` are stubs. To bring finance back, deploy the repo versions as well as setting the secret.
-- **Voice:** `gemini-live-token`, `gemini-live-tools` and `jood-agent-tools` are stubs. **Deploying the repo versions turns voice back on.**
-- **`daily-brief`:** the live version has a rate limit, a Riyadh-time fix and text-only wording that this repo lacks. Port those before deploying it.
-- **`generate-recommendations`:** live matches this repo (version 8).
+- **Finance** stays off through the `FINANCE_ENABLED` check in each function (403), not through stubs.
+- **`daily-brief`** has no finance section. To bring it back, see the version in commit `1cf6741b`.

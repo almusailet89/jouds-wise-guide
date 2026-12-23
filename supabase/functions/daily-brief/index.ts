@@ -2,16 +2,19 @@ import "https://deno.land/x/xhr@0.1.0/mod.ts";
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.57.2";
 import { corsHeadersFor } from "../_shared/cors.ts";
-import { FINANCE_ENABLED } from "../_shared/finance-scope.ts";
+import { checkAndIncrementRateLimit } from "../_shared/rate-limit.ts";
 
-// ─── Riyadh-local date (YYYY-MM-DD) ──────────────────────────────────────────
+// 2026-12-21 security hardening: at most 10 fresh AI briefs per user per hour
+// (cached briefs are unaffected), so repeated force:true calls can't run up the bill.
+// 2026-12-22 pilot scope (Chairman approval): Riyadh day window for events, no finance lines,
+// text-only wording (voice is off). Backup: jood-backups/2026-12-22/functions/daily-brief.json
+
 function riyadhDate(): string {
   const utc = new Date();
   const riyadh = new Date(utc.getTime() + 3 * 60 * 60 * 1000);
   return riyadh.toISOString().slice(0, 10);
 }
 
-// ─── Hijri date ───────────────────────────────────────────────────────────────
 function hijriToday(lang: string): string {
   try {
     const locale = lang === 'en' ? 'en-SA-u-ca-islamic' : 'ar-SA-u-ca-islamic';
@@ -23,7 +26,6 @@ function hijriToday(lang: string): string {
   }
 }
 
-// ─── Greeting selector by time of day (Riyadh) ──────────────────────────────
 function timeBasedGreeting(lang: string): { greeting: string; partOfDay: string } {
   const utc = new Date();
   const riyadhHour = (utc.getUTCHours() + 3) % 24;
@@ -45,7 +47,6 @@ function timeBasedGreeting(lang: string): { greeting: string; partOfDay: string 
   return                      { greeting: "ليلة طيبة",   partOfDay: "مساء متأخر" };
 }
 
-// ─── Fetch prayer times from Aladhan (Riyadh) ───────────────────────────────
 async function fetchPrayerTimes(): Promise<Record<string, string> | null> {
   try {
     const res = await fetch(
@@ -59,7 +60,6 @@ async function fetchPrayerTimes(): Promise<Record<string, string> | null> {
   }
 }
 
-// ═══════════════════════════════════════════════════════════════════════════
 serve(async (req) => {
   const corsHeaders = corsHeadersFor(req);
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
@@ -74,7 +74,6 @@ serve(async (req) => {
       { auth: { persistSession: false } },
     );
 
-    // ── Auth ───────────────────────────────────────────────────────────────
     const authHeader = req.headers.get("Authorization");
     if (!authHeader) {
       return new Response(JSON.stringify({ error: "unauthenticated" }), {
@@ -94,7 +93,6 @@ serve(async (req) => {
       });
     }
 
-    // ── Parse params ───────────────────────────────────────────────────────
     let force = false;
     let lang  = 'ar';
     if (req.method === "POST") {
@@ -109,7 +107,6 @@ serve(async (req) => {
     const riyadhHour = (new Date().getUTCHours() + 3) % 24;
     const period = riyadhHour < 12 ? 'morning' : 'midday';
 
-    // ── Return existing brief only if same period today ────────────────────
     if (!force) {
       const { data: existing } = await supabase
         .from('daily_briefs')
@@ -125,14 +122,13 @@ serve(async (req) => {
       }
     }
 
-    // ── Gather context from real app data ──────────────────────────────────
     const [profileRes, memoriesRes, eventsRes, tasksRes, financeRes, prayer] = await Promise.all([
       supabase.from('profiles').select('display_name, base_currency').eq('user_id', user.id).maybeSingle(),
       supabase.rpc('get_user_memories_for_prompt', { p_user_id: user.id, p_limit: 8 }),
       supabase.from('events').select('title, start_at, end_at')
         .eq('user_id', user.id)
-        .gte('start_at', `${today}T00:00:00`)
-        .lte('start_at', `${today}T23:59:59`)
+        .gte('start_at', `${today}T00:00:00+03:00`)
+        .lte('start_at', `${today}T23:59:59+03:00`)
         .order('start_at')
         .limit(8),
       supabase.from('tasks').select('title, due_date, priority, status')
@@ -141,13 +137,7 @@ serve(async (req) => {
         .lte('due_date', today)
         .order('priority', { ascending: false })
         .limit(5),
-      // Finance is parked for the release (see _shared/finance-scope.ts)
-      FINANCE_ENABLED
-        ? supabase.from('financial_data').select('type, amount, currency, category, description, created_at')
-            .eq('user_id', user.id)
-            .order('created_at', { ascending: false })
-            .limit(5)
-        : Promise.resolve({ data: [] }),
+      Promise.resolve({ data: [] as any[] }), // finance is off for the pilot
       fetchPrayerTimes(),
     ]);
 
@@ -162,8 +152,6 @@ serve(async (req) => {
     const { greeting: greetingAr } = timeBasedGreeting('ar');
     const { greeting: greetingEn } = timeBasedGreeting('en');
 
-    // ── Build context strings from real data ───────────────────────────────
-    // Next prayer
     let prayerLineAr = '';
     let prayerLineEn = '';
     if (prayer) {
@@ -176,40 +164,35 @@ serve(async (req) => {
       if (next) { prayerLineAr = `${next[0]} ${next[2]}`; prayerLineEn = `${next[1]} at ${next[2]}`; }
     }
 
-    // Events: "title at HH:MM" sorted
     const eventsData = events.map((e: any) => {
       const time = e.start_at ? new Date(e.start_at).toLocaleTimeString('ar-SA', { hour:'2-digit', minute:'2-digit', hour12: false, timeZone:'Asia/Riyadh' }) : '';
       return time ? `${e.title} (${time})` : e.title;
     });
 
-    // Tasks overdue or due today
     const taskData = tasks.map((t: any) => t.title);
 
-    // Finance: only notable (large amounts or alerts)
     const financeData = recentFin.slice(0, 3).map((f: any) =>
       `${f.type === 'expense' ? 'مصروف' : f.type === 'income' ? 'دخل' : f.type}: ${f.amount} ${currency}${f.description ? ` (${f.description})` : ''}`
     );
 
-    // User name from memories if not in profile
     const nameFromMemory = memories.find((m: any) => m.kind === 'identity')?.content ?? '';
 
     const hasAnyData = eventsData.length > 0 || taskData.length > 0;
 
-    // ── Fallback if no real data ───────────────────────────────────────────
     if (!hasAnyData && taskData.length === 0) {
       const nameLabel = displayName || '';
-      const fallbackAr = `${greetingAr}${nameLabel ? `، ${nameLabel}` : ''}. ما عندك مواعيد أو مهام مسجلة اليوم. إذا تبغى أرتب يومك، ناديني: يا جود، وبجهز لك جدول واضح.`;
-      const fallbackEn = `${greetingEn}${nameLabel ? `, ${nameLabel}` : ''}. No events or tasks recorded for today. Say "Hey Jood, organise my day" and I'll set things up.`;
+      const fallbackAr = `${greetingAr}${nameLabel ? `، ${nameLabel}` : ''}. ما عندك مواعيد أو مهام مسجلة اليوم. إذا تبغى أرتب يومك، اكتب لي في المحادثة وبجهز لك جدول واضح.`;
+      const fallbackEn = `${greetingEn}${nameLabel ? `, ${nameLabel}` : ''}. No events or tasks recorded for today. Message me in chat and I'll organise your day.`;
       const fallbackRow = {
         user_id: user.id, brief_date: today,
         greeting: `${greetingAr}${nameLabel ? `، ${nameLabel}` : ''}`,
         content: 'ما عندك مواعيد أو مهام مسجلة اليوم.',
         highlights: [] as any[],
-        suggested_action: 'إذا تبغى أرتب يومك، ناديني: يا جود',
+        suggested_action: 'إذا تبغى أرتب يومك، اكتب لي في المحادثة',
         meta: { model:'fallback', period, prayer_ar: prayerLineAr, prayer_en: prayerLineEn,
                 greeting_en: `${greetingEn}${nameLabel ? `, ${nameLabel}` : ''}`,
                 content_en: "No events or tasks recorded for today.",
-                action_en: 'Say "Hey Jood, organise my day"', full_ar: fallbackAr, full_en: fallbackEn },
+                action_en: 'Message me in chat to organise your day', full_ar: fallbackAr, full_en: fallbackEn },
       };
       await supabase.from('daily_briefs').upsert(fallbackRow, { onConflict: 'user_id,brief_date' });
       return new Response(JSON.stringify({ brief: { ...fallbackRow, id: null }, cached: false }), {
@@ -217,9 +200,16 @@ serve(async (req) => {
       });
     }
 
-    // ── Prompt ─────────────────────────────────────────────────────────────
-    const CTA_AR = 'إذا تبغى أعدل أي شيء، ناديني: يا جود، وبحدّث لك جدولك.';
-    const CTA_EN = 'To update anything, just say: "Hey Jood" and I\'ll adjust your schedule.';
+    // Rate limit only the paid AI generation step.
+    const rl = await checkAndIncrementRateLimit(supabase, user.id, 'daily-brief', 10);
+    if (rl.limited) {
+      return new Response(JSON.stringify({ error: 'rate_limited', resets_at: rl.resetsAt }), {
+        status: 429, headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
+    }
+
+    const CTA_AR = 'إذا تبغى أعدل أي شيء، اكتب لي في المحادثة وبحدّث لك جدولك.';
+    const CTA_EN = 'To update anything, message me in chat and I\'ll adjust your schedule.';
 
     const SYSTEM_PROMPT = `You are Jood — a Saudi AI executive secretary. Write a concise bilingual daily brief using ONLY the data provided. Never invent events, tasks, or advice.
 
@@ -238,20 +228,19 @@ Output valid JSON:
   "greeting_en": "${greetingEn}${displayName ? `, ${displayName}` : ''}",
   "content_ar": "brief in Arabic ending with CTA",
   "content_en": "brief in English ending with CTA",
-  "highlights": [{"kind":"prayer|${FINANCE_ENABLED ? 'finance|' : ''}event|task","text_ar":"...","text_en":"..."}]
+  "highlights": [{"kind":"prayer|event|task","text_ar":"...","text_en":"..."}]
 }`;
 
     const USER_PROMPT = `Live data for today (${today}):
 
 EVENTS (calendar): ${eventsData.length ? eventsData.join(' | ') : 'none'}
 TASKS DUE: ${taskData.length ? taskData.join(' | ') : 'none'}
-${FINANCE_ENABLED ? `FINANCE (recent): ${financeData.length ? financeData.join(' | ') : 'none'}\n` : ''}NEXT PRAYER: ${prayerLineAr || 'none'}
+NEXT PRAYER: ${prayerLineAr || 'none'}
 USER NAME: ${displayName || nameFromMemory || '(unknown)'}
 PERIOD: ${period}
 
 Write the bilingual brief now. Use only the data above.`;
 
-    // ── Call Claude (same key as all other functions) ──────────────────────
     const aiRes = await fetch('https://api.anthropic.com/v1/messages', {
       method: 'POST',
       headers: {
@@ -296,7 +285,6 @@ Write the bilingual brief now. Use only the data above.`;
       },
     };
 
-    // Upsert — replaces any existing brief for this user+date (incl. lang switch)
     const { data: saved, error: saveErr } = await supabase
       .from('daily_briefs')
       .upsert(briefRow, { onConflict: 'user_id,brief_date' })
