@@ -6,6 +6,7 @@ import {
 } from "lucide-react";
 import { useLanguage } from "@/hooks/useLanguage";
 import { JoodOrb } from "@/components/Voice/JoodOrb";
+import { FINANCE_ENABLED } from "@/lib/featureScope";
 
 /* ─── Saudi Signal Strip ─────────────────────────────────────────── */
 function useSaudiSignal() {
@@ -49,17 +50,19 @@ function useSaudiSignal() {
 /* ─── Features ───────────────────────────────────────────────────── */
 const features = [
   { icon: MessageSquare, titleAr: "مساعد ذكي",    titleEn: "AI Chat",          descEn: "Natural bilingual conversations in Arabic and English, always on point." },
-  { icon: TrendingUp,    titleAr: "تنظيم مالي",    titleEn: "Money Organizer", descEn: "Track budgets, personal records, goals, and Zakat estimates in Saudi Riyal." },
+  FINANCE_ENABLED
+    ? { icon: TrendingUp,  titleAr: "تنظيم مالي",    titleEn: "Money Organizer", descEn: "Track budgets, personal records, goals, and Zakat estimates in Saudi Riyal." }
+    : { icon: TrendingUp,  titleAr: "موجز يومي",     titleEn: "Daily Brief",     descEn: "A short spoken summary of your day: schedule, tasks, and prayer times." },
   { icon: Calendar,      titleAr: "مخطط ذكي",     titleEn: "Smart Planner",     descEn: "Prayer-aware scheduling that respects your day and your deen." },
   { icon: Heart,         titleAr: "متابعة المزاج", titleEn: "Mood Tracker",      descEn: "Gentle daily check-ins with insights that actually help." },
   { icon: Mic,           titleAr: "صوت جود",       titleEn: "Jood Voice",      descEn: "Premium Saudi Arabic voice. Speaks your language, your register." },
-  { icon: Brain,         titleAr: "اقتراحات ذكية", titleEn: "Smart Suggestions", descEn: "Personalised nudges based on your money, mood, and calendar." },
+  { icon: Brain,         titleAr: "اقتراحات ذكية", titleEn: "Smart Suggestions", descEn: FINANCE_ENABLED ? "Personalised nudges based on your money, mood, and calendar." : "Personalised nudges based on your tasks, mood, and calendar." },
 ];
 
 const whyPoints = [
-  { icon: Globe,  titleEn: "Saudi-Native", descEn: "Hijri calendar, prayer times, Zakat engine, SAR. All built-in, not bolted on." },
+  { icon: Globe,  titleEn: "Saudi-Native", descEn: FINANCE_ENABLED ? "Hijri calendar, prayer times, Zakat engine, SAR. All built-in, not bolted on." : "Hijri calendar, prayer times, Arabic voice, Riyadh time. All built-in, not bolted on." },
   { icon: Shield, titleEn: "Privacy Controls", descEn: "Review what Jood remembers and manage your personal information from one place." },
-  { icon: Zap,    titleEn: "One App",      descEn: "Money, time, wellness, and voice. One app instead of five." },
+  { icon: Zap,    titleEn: "One App",      descEn: FINANCE_ENABLED ? "Money, time, wellness, and voice. One app instead of five." : "Time, tasks, wellness, and voice. One app instead of five." },
 ];
 
 /* ─── Page ───────────────────────────────────────────────────────── */
@@ -120,10 +123,10 @@ export default function Index() {
             </h1>
 
             <p dir="rtl" className="font-arabic text-white/70 text-base mb-1.5 text-right">
-              مال، وقت، حضور. تطبيق واحد بفهم عربي أصيل.
+              {FINANCE_ENABLED ? "مال، وقت، حضور. تطبيق واحد بفهم عربي أصيل." : "وقت، مهام، حضور. تطبيق واحد بفهم عربي أصيل."}
             </p>
             <p className="text-white/60 text-sm mb-7">
-              Money, time, and presence. One app that truly gets the Saudi way.
+              {FINANCE_ENABLED ? "Money, time, and presence. One app that truly gets the Saudi way." : "Time, tasks, and presence. One app that truly gets the Saudi way."}
             </p>
 
             <div className="flex flex-col sm:flex-row gap-3">
@@ -185,11 +188,15 @@ export default function Index() {
           {signal.prayerName && (
             <span className="signal-chip">🕌 {signal.prayerName} · {signal.prayer}</span>
           )}
-          <span className="signal-chip">﷼ SAR / USD · {signal.sarUsd}</span>
-          <span className="signal-chip">
-            <span className="w-2 h-2 rounded-full inline-block" style={{ background: "hsl(var(--jood-ok))" }} />
-            Tadawul · {signal.tadawul}
-          </span>
+          {FINANCE_ENABLED && (
+            <>
+              <span className="signal-chip">﷼ SAR / USD · {signal.sarUsd}</span>
+              <span className="signal-chip">
+                <span className="w-2 h-2 rounded-full inline-block" style={{ background: "hsl(var(--jood-ok))" }} />
+                Tadawul · {signal.tadawul}
+              </span>
+            </>
+          )}
         </div>
       </div>
 

@@ -4,6 +4,7 @@ import { BookHeart, Shield, Link2, Bell, CalendarDays, Mic2, UserCog, Lock } fro
 import { cn } from '@/lib/utils';
 import { useLanguage } from '@/hooks/useLanguage';
 import { useRoles } from '@/hooks/useRoles';
+import { FINANCE_ENABLED } from '@/lib/featureScope';
 import MemoryCenter from '@/components/Memory/MemoryCenter';
 import SecurityCenter from '@/components/Security/SecurityCenter';
 import IntegrationsHub from '@/components/Settings/IntegrationsHub';
@@ -76,7 +77,9 @@ const SettingsHub: React.FC<SettingsHubProps> = ({ onNavigate, onOpenProfile }) 
                   {lang === 'ar' ? 'ملفك الشخصي' : 'Your profile'}
                 </p>
                 <p className="text-sm text-muted-foreground font-arabic mt-0.5">
-                  {lang === 'ar' ? 'عدّل اسمك وجنسك وعملتك وكل تفاصيل حسابك' : 'Edit your name, gender, currency, and account details'}
+                  {FINANCE_ENABLED
+                    ? (lang === 'ar' ? 'عدّل اسمك وجنسك وعملتك وكل تفاصيل حسابك' : 'Edit your name, gender, currency, and account details')
+                    : (lang === 'ar' ? 'عدّل اسمك وجنسك وكل تفاصيل حسابك' : 'Edit your name, gender, and account details')}
                 </p>
               </div>
               <button onClick={() => onOpenProfile?.()} className="jood-btn-primary !py-2.5 font-arabic flex-shrink-0">

@@ -11,6 +11,7 @@ import { toast } from 'sonner';
 import { User, Phone, Mail, MapPin, Calendar, Sparkles, Lock, CheckCircle2, Languages, Coins, Globe, Smartphone } from 'lucide-react';
 import { TIMEZONE_OPTIONS } from '@/hooks/useTimezone';
 import { cn } from '@/lib/utils';
+import { FINANCE_ENABLED } from '@/lib/featureScope';
 import type { Lang } from '@/lib/i18n';
 
 interface Props {
@@ -277,7 +278,8 @@ export default function ProfileDialog({ open, onOpenChange }: Props) {
                 )}
               </div>
 
-              {/* Preferred Currency */}
+              {/* Preferred Currency — only used by finance, which is parked */}
+              {FINANCE_ENABLED && (
               <div className="space-y-1.5">
                 <Label className="font-arabic text-sm flex items-center gap-1.5">
                   <Coins className="w-3.5 h-3.5 text-muted-foreground" />
@@ -301,6 +303,7 @@ export default function ProfileDialog({ open, onOpenChange }: Props) {
                   ))}
                 </div>
               </div>
+              )}
 
               {/* Timezone */}
               <div className="space-y-2">

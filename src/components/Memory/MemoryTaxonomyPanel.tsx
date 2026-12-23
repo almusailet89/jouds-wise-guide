@@ -13,6 +13,7 @@ import { useProfile } from '@/hooks/useDatabase';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
+import { FINANCE_ENABLED } from '@/lib/featureScope';
 
 // Category icons and colors only — labels/hints are computed inside component via t()
 const CATEGORY_META: Array<{
@@ -55,7 +56,7 @@ const MemoryTaxonomyPanel: React.FC<{ onMemoryAdded?: () => void }> = ({ onMemor
 
   // Build translated categories — use gender-specific hint if profile is loaded
   const genderSuffix = profile?.gender === 'female' ? 'f' : 'm';
-  const CATEGORIES = CATEGORY_META.map(m => ({
+  const CATEGORIES = CATEGORY_META.filter(m => FINANCE_ENABLED || m.key !== 'financial').map(m => ({
     ...m,
     label: t(`tax.cat.${m.key}` as any),
     hint:  t(`tax.cat.${m.key}.hint.${genderSuffix}` as any),

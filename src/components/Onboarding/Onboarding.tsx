@@ -10,6 +10,7 @@ import {
   ChevronRight, Check, Wallet, Briefcase, GraduationCap, Plane,
   TrendingUp, Shield, Brain, Smile, Zap,
 } from 'lucide-react';
+import { FINANCE_ENABLED } from '@/lib/featureScope';
 import { useAuth } from '@/hooks/useAuth';
 import { useProfile } from '@/hooks/useDatabase';
 import { useLanguage } from '@/hooks/useLanguage';
@@ -53,6 +54,9 @@ const GOAL_META = [
   { id: 'productivity',icon: Zap,           color: 'from-cyan-500 to-blue-700' },
 ] as const;
 
+// Goals that are about money — hidden while finance is parked (src/lib/featureScope.ts)
+const FINANCE_GOAL_IDS = new Set(['save', 'invest', 'debt']);
+
 const RISK_VALUES = ['conservative', 'balanced', 'aggressive'] as const;
 const RISK_EMOJIS = { conservative: '🛡️', balanced: '⚖️', aggressive: '🚀' } as const;
 
@@ -88,7 +92,7 @@ export const Onboarding: React.FC<OnboardingProps> = ({ onComplete }) => {
     desc:  tg(`ob.step.${id}.desc` as any),
   }));
 
-  const GOALS = GOAL_META.map(g => ({
+  const GOALS = GOAL_META.filter(g => FINANCE_ENABLED || !FINANCE_GOAL_IDS.has(g.id)).map(g => ({
     ...g,
     label: t(`ob.goal.${g.id}` as any),
   }));
@@ -122,7 +126,7 @@ export const Onboarding: React.FC<OnboardingProps> = ({ onComplete }) => {
 
   // ── Validation per step ──────────────────────────────────────────────────────
   const canAdvance = () => {
-    if (step === 0) return form.display_name.trim().length >= 2 && form.income > 0;
+    if (step === 0) return form.display_name.trim().length >= 2 && (!FINANCE_ENABLED || form.income > 0);
     if (step === 1) return form.goals.length > 0;
     return true;
   };
@@ -135,8 +139,8 @@ export const Onboarding: React.FC<OnboardingProps> = ({ onComplete }) => {
       await (supabase as any).from('profiles').upsert({
         user_id: user.id,
         display_name: form.display_name.trim(),
-        income: form.income,
-        risk_profile: form.risk_profile,
+        // income / risk profile only feed finance — don't overwrite them while it is parked
+        ...(FINANCE_ENABLED ? { income: form.income, risk_profile: form.risk_profile } : {}),
         interests: form.goals,
         onboarding_done: true,
       }, { onConflict: 'user_id' });
@@ -275,6 +279,7 @@ export const Onboarding: React.FC<OnboardingProps> = ({ onComplete }) => {
                     />
                   </div>
 
+                  {FINANCE_ENABLED && (
                   <div>
                     <Label className="font-arabic text-xs">{t('ob.income.label')}</Label>
                     <Input
@@ -286,6 +291,7 @@ export const Onboarding: React.FC<OnboardingProps> = ({ onComplete }) => {
                     />
                     <p className="text-[10px] text-muted-foreground font-arabic mt-1">{t('ob.income.hint')}</p>
                   </div>
+                  )}
                 </motion.div>
               )}
 
@@ -343,7 +349,8 @@ export const Onboarding: React.FC<OnboardingProps> = ({ onComplete }) => {
                     <p className="text-xs text-muted-foreground font-arabic">{t('ob.prefs.sub')}</p>
                   </div>
 
-                  {/* Risk profile */}
+                  {/* Risk profile — investment profile, only used by finance (parked) */}
+                  {FINANCE_ENABLED && (
                   <div>
                     <Label className="font-arabic text-xs mb-2 block">{t('ob.risk.label')}</Label>
                     <div className="grid grid-cols-3 gap-2">
@@ -365,6 +372,7 @@ export const Onboarding: React.FC<OnboardingProps> = ({ onComplete }) => {
                       ))}
                     </div>
                   </div>
+                  )}
 
                   {/* Voice-first */}
                   <div>

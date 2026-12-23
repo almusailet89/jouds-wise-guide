@@ -37,6 +37,7 @@ import {
 } from 'lucide-react';
 import { useTheme } from 'next-themes';
 import { cn } from '@/lib/utils';
+import { FINANCE_ENABLED, FINANCE_TAB } from '@/lib/featureScope';
 
 // ─── Saudi Signal Strip ───────────────────────────────────────────────────────
 const SIGNAL_PRAYER_KEYS: Record<string, string> = {
@@ -68,8 +69,8 @@ const useSaudiSignal = () => {
         if (next) setPrayer({ key: SIGNAL_PRAYER_KEYS[next[0]] ?? 'home.prayer.fajr', time: next[1] });
       }).catch(() => {});
 
-    // SAR/USD live rate (free API, no key required)
-    fetch('https://open.er-api.com/v6/latest/USD')
+    // SAR/USD live rate (free API, no key required) — finance is parked, so skip the call
+    if (FINANCE_ENABLED) fetch('https://open.er-api.com/v6/latest/USD')
       .then(r => r.json())
       .then(d => {
         const rate = d?.rates?.SAR;
@@ -89,7 +90,7 @@ const buildNav = (t: (k: string) => string) => [
   { value: 'planning',  label: t('nav.planning'),  icon: CalendarCheck },
   { value: 'recommendations', label: t('nav.recommendations') || 'توصيات', icon: Brain },
   { value: 'settings',        label: t('nav.settings'),  icon: Settings },
-];
+].filter(item => FINANCE_ENABLED || item.value !== FINANCE_TAB);
 
 // ─── Lazy tab skeleton ────────────────────────────────────────────────────────
 const TabSkeleton: React.FC = () => (
@@ -195,6 +196,10 @@ const Dashboard = () => {
 
   // If an admin disables the tab the user is currently looking at, fall back to home.
   React.useEffect(() => {
+    if (!FINANCE_ENABLED && activeTab === FINANCE_TAB) {
+      setActiveTab('home');
+      return;
+    }
     if (activeTab !== 'home' && activeTab !== 'settings' && flags[activeTab] === false) {
       setActiveTab('home');
     }
@@ -204,7 +209,7 @@ const Dashboard = () => {
   React.useEffect(() => {
     const handler = (e: Event) => {
       const tab = (e as CustomEvent).detail?.tab;
-      if (tab && ['home','chat','financial','planning','recommendations','settings'].includes(tab)) {
+      if (tab && ['home','chat','financial','planning','recommendations','settings'].includes(tab) && (FINANCE_ENABLED || tab !== FINANCE_TAB)) {
         setActiveTab(tab);
       }
     };
@@ -275,7 +280,7 @@ const Dashboard = () => {
             {prayer && (
               <span className="signal-chip font-arabic text-[11px]">🕌 {t(prayer.key)} {prayer.time}</span>
             )}
-            {sarUsd && (
+            {FINANCE_ENABLED && sarUsd && (
               <span className="signal-chip text-[11px] font-mono">SAR/USD {sarUsd}</span>
             )}
           </div>
@@ -413,7 +418,7 @@ const Dashboard = () => {
           )}
 
           {/* ── Finance ──────────────────────────────────────────────────── */}
-          {flags.financial !== false && (
+          {FINANCE_ENABLED && flags.financial !== false && (
             <TabsContent value="financial" className="p-4 mt-0">
               <ErrorBoundary fallbackLabel={t('error.load.finance')} lang={lang}>
                 <Suspense fallback={<TabSkeleton />}>

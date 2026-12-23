@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { FINANCE_ENABLED } from '@/lib/featureScope';
 import { motion } from 'framer-motion';
 import { Card, CardContent } from '@/components/ui/card';
 import { Switch } from '@/components/ui/switch';
@@ -63,6 +64,8 @@ const CHANNEL_ICONS: { key: keyof NotifPrefs['channels']; icon: React.ElementTyp
   { key: 'mood_checkins',     icon: Heart       },
 ];
 
+const FINANCE_CHANNELS = new Set<string>(['financial_alerts', 'portfolio_updates']);
+
 const NotificationPrefs: React.FC = () => {
   const { toast } = useToast();
   const { t, dir } = useLanguage();
@@ -77,7 +80,8 @@ const NotificationPrefs: React.FC = () => {
   }, []);
 
   // Build translated channel config inside component
-  const CHANNEL_CONFIG = CHANNEL_ICONS.map(({ key, icon }) => ({
+  // Finance alerts are parked (src/lib/featureScope.ts)
+  const CHANNEL_CONFIG = CHANNEL_ICONS.filter(c => FINANCE_ENABLED || !FINANCE_CHANNELS.has(c.key)).map(({ key, icon }) => ({
     key,
     icon,
     label: t(`notif.ch.${key}` as any),

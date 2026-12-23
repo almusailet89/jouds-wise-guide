@@ -3,6 +3,8 @@
 //   - gemini-live-tools (Gemini Live, called from the app with the user's own JWT)
 // The caller is responsible for authenticating userId before calling runAgentTool.
 
+import { FINANCE_ENABLED, FINANCE_TOOL_NAMES } from "./finance-scope.ts";
+
 // deno-lint-ignore no-explicit-any
 type SupabaseClient = any;
 
@@ -14,6 +16,11 @@ export async function runAgentTool(
   parameters: Record<string, any>,
   // deno-lint-ignore no-explicit-any
 ): Promise<any> {
+  // Finance is parked for the release (see ./finance-scope.ts)
+  if (!FINANCE_ENABLED && FINANCE_TOOL_NAMES.has(toolName)) {
+    return { error: "This feature isn't available in the current version.", feature_off: toolName };
+  }
+
   let result: any = {};
 
   switch (toolName) {
@@ -40,9 +47,11 @@ export async function runAgentTool(
           .eq("user_id", userId)
           .order("created_at", { ascending: false }).limit(5),
 
-        supabase.from("financial_entries").select("type, amount, currency, category, description, created_at")
-          .eq("user_id", userId)
-          .order("created_at", { ascending: false }).limit(15),
+        FINANCE_ENABLED
+          ? supabase.from("financial_entries").select("type, amount, currency, category, description, created_at")
+              .eq("user_id", userId)
+              .order("created_at", { ascending: false }).limit(15)
+          : Promise.resolve({ data: [] }),
 
         supabase.from("user_memories").select("category, content, importance")
           .eq("user_id", userId)
@@ -64,12 +73,14 @@ export async function runAgentTool(
         upcoming_events: events.data ?? [],
         active_habits: habits.data ?? [],
         recent_moods: moods.data ?? [],
-        financial_summary: {
-          recent_income: totalIncome,
-          recent_expenses: totalExpense,
-          balance_hint: totalIncome - totalExpense,
-          recent_transactions: entries.slice(0, 5),
-        },
+        ...(FINANCE_ENABLED ? {
+          financial_summary: {
+            recent_income: totalIncome,
+            recent_expenses: totalExpense,
+            balance_hint: totalIncome - totalExpense,
+            recent_transactions: entries.slice(0, 5),
+          },
+        } : {}),
         memories_about_user: memories.data ?? [],
         recent_chat_history: (recentChats.data ?? []).reverse(),
       };

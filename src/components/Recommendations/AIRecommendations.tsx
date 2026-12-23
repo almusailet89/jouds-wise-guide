@@ -15,6 +15,7 @@ import { useAuth } from '@/hooks/useAuth';
 import { useToast } from '@/hooks/use-toast';
 import { useLanguage } from '@/hooks/useLanguage';
 import { cn } from '@/lib/utils';
+import { FINANCE_ENABLED, isFinanceKind } from '@/lib/featureScope';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 interface Recommendation {
@@ -41,6 +42,8 @@ const KINDS = [
   { value: 'spiritual', label: 'روحية',     icon: Moon,      color: 'text-emerald-600' },
   { value: 'mood',      label: 'المزاج',    icon: SmilePlus, color: 'text-amber-500' },
 ] as const;
+
+const VISIBLE_KINDS = KINDS.filter(k => FINANCE_ENABLED || k.value !== 'finance');
 
 const kindConfig = (v: string) => KINDS.find(k => k.value === v) ?? KINDS[0];
 
@@ -80,7 +83,8 @@ export const AIRecommendations: React.FC<AIRecommendationsProps> = ({ onNavigate
       .order('created_at', { ascending: false })
       .order('priority', { ascending: false })
       .limit(100);
-    if (!error && data) setItems(data as Recommendation[]);
+    // Finance is parked: never show finance suggestions (src/lib/featureScope.ts)
+    if (!error && data) setItems((data as Recommendation[]).filter(r => !isFinanceKind(r.kind)));
     setLoading(false);
   }, [user]);
 
@@ -209,7 +213,7 @@ export const AIRecommendations: React.FC<AIRecommendationsProps> = ({ onNavigate
       {/* ── Filter tabs ─────────────────────────────────────────────────────── */}
       <Tabs value={filter} onValueChange={setFilter}>
         <TabsList className="bg-card/60 border border-border/40 p-1 gap-0.5 h-auto">
-          {KINDS.map(k => {
+          {VISIBLE_KINDS.map(k => {
             const Icon = k.icon;
             const n = counts[k.value as keyof typeof counts] ?? 0;
             return (
