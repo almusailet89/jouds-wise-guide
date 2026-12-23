@@ -15,6 +15,7 @@ import { useTimezone } from '@/hooks/useTimezone';
 import { supabase } from '@/integrations/supabase/client';
 import { cn } from '@/lib/utils';
 import { MorningBrief } from './MorningBrief';
+import { FINANCE_ENABLED, FINANCE_TAB, isFinanceKind } from '@/lib/featureScope';
 import {
   GlassCard, Stagger, StaggerItem, StatTile, WaveChart, PriorityRow, ProgressRing, type Tone,
 } from '@/components/ui/glass';
@@ -54,6 +55,7 @@ export const HomeOverview: React.FC<HomeOverviewProps> = ({ onNavigate }) => {
   const [prayer, setPrayer] = useState<{ key: string; time: string; minutesTo: number } | null>(null);
   const [recommendations, setRecommendations] = useState<Recommendation[]>([]);
   const [todayEvents, setTodayEvents] = useState<any[]>([]);
+  const [todayEventCount, setTodayEventCount] = useState(0);
   const [todayHabits, setTodayHabits] = useState<any[]>([]);
   const [completedHabitIds, setCompletedHabitIds] = useState<Set<string>>(new Set());
 
@@ -100,14 +102,17 @@ export const HomeOverview: React.FC<HomeOverviewProps> = ({ onNavigate }) => {
   // ── AI recommendations ──────────────────────────────────────────────────
   useEffect(() => {
     if (!user?.id) return;
-    (supabase as any).from('ai_recommendations')
+    let query = (supabase as any).from('ai_recommendations')
       .select('*')
       .eq('user_id', user.id)
-      .is('dismissed_at', null)
+      .is('dismissed_at', null);
+    // Finance is parked for the release: never surface finance tips.
+    if (!FINANCE_ENABLED) query = query.not('kind', 'in', '(finance,financial)');
+    query
       .order('created_at', { ascending: false })
       .limit(3)
       .then(({ data }: { data: Recommendation[] | null }) => {
-        setRecommendations(data ?? []);
+        setRecommendations((data ?? []).filter(r => !isFinanceKind(r.kind)));
       });
   }, [user?.id]);
 
@@ -127,12 +132,13 @@ export const HomeOverview: React.FC<HomeOverviewProps> = ({ onNavigate }) => {
       .eq('user_id', user.id)
       .or(`starts_at.gte.${todayStr}T00:00:00,start_at.gte.${todayStr}T00:00:00`)
       .order('starts_at', { ascending: true })
-      .limit(5);
+      .limit(50);
 
     const todayEvts = (evts || []).filter((e: any) => {
       const d = (e.starts_at || e.start_at || '').split('T')[0];
       return d === todayStr;
     });
+    setTodayEventCount(todayEvts.length);
     setTodayEvents(todayEvts.slice(0, 3));
 
     // Fetch active habits that occur today
@@ -324,7 +330,10 @@ export const HomeOverview: React.FC<HomeOverviewProps> = ({ onNavigate }) => {
           {[0, 1, 2, 3].map(i => <div key={i} className="glass-card h-[122px] animate-pulse" />)}
         </div>
       ) : (
-        <Stagger className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+        <Stagger className={cn('grid grid-cols-2 gap-4', FINANCE_ENABLED ? 'lg:grid-cols-4' : 'lg:grid-cols-3')}>
+          {/* Balance + income tiles: finance is parked (src/lib/featureScope.ts) */}
+          {FINANCE_ENABLED && (
+          <>
           <StaggerItem>
             <StatTile
               label={t('home.wallet.balance')}
@@ -350,6 +359,20 @@ export const HomeOverview: React.FC<HomeOverviewProps> = ({ onNavigate }) => {
               onClick={() => onNavigate('financial')}
             />
           </StaggerItem>
+          </>
+          )}
+          {!FINANCE_ENABLED && (
+          <StaggerItem className="col-span-2 lg:col-span-1">
+            <StatTile
+              label={t('home.events.label')}
+              value={todayEventCount}
+              tone="brand"
+              icon={<Calendar className="w-3.5 h-3.5" />}
+              delta={tx('مواعيد اليوم', "today's events")}
+              onClick={() => onNavigate('planning')}
+            />
+          </StaggerItem>
+          )}
           <StaggerItem>
             <StatTile
               label={t('home.tasks.title')}
@@ -378,6 +401,7 @@ export const HomeOverview: React.FC<HomeOverviewProps> = ({ onNavigate }) => {
 
       {/* ── Cash-flow wave + priority list ─────────────────────────────────── */}
       <div className="grid grid-cols-1 lg:grid-cols-5 gap-4">
+        {FINANCE_ENABLED && (
         <GlassCard className="lg:col-span-3 p-5" lift={false}>
           <div className="flex items-start justify-between gap-3 mb-4">
             <div>
@@ -407,8 +431,9 @@ export const HomeOverview: React.FC<HomeOverviewProps> = ({ onNavigate }) => {
             {t('home.wallet.details')} <ChevronRight className="w-3 h-3 rtl:rotate-180" />
           </button>
         </GlassCard>
+        )}
 
-        <GlassCard className="lg:col-span-2 p-5" lift={false}>
+        <GlassCard className={cn('p-5', FINANCE_ENABLED ? 'lg:col-span-2' : 'lg:col-span-5')} lift={false}>
           <div className="flex items-center justify-between mb-3">
             <h3 className="text-sm font-bold font-arabic flex items-center gap-2">
               <CheckCircle2 className="w-4 h-4 text-teal-600 dark:text-teal-300" />
@@ -538,13 +563,13 @@ export const HomeOverview: React.FC<HomeOverviewProps> = ({ onNavigate }) => {
       {/* ── Quick actions ───────────────────────────────────────────────────── */}
       <div>
         <h3 className="text-sm font-bold font-arabic mb-2 px-1">{t('home.shortcuts.title')}</h3>
-        <Stagger className="grid grid-cols-2 md:grid-cols-4 gap-3">
+        <Stagger className={cn('grid grid-cols-2 gap-3', FINANCE_ENABLED ? 'md:grid-cols-4' : 'md:grid-cols-3')}>
           {[
             { icon: Mic,      labelKey: 'home.shortcut.voice.label',  hintKey: 'home.shortcut.voice.hint',  tab: 'chat',      tone: 'brand' as Tone },
             { icon: Flame,    labelKey: 'home.shortcut.habit.label',  hintKey: 'home.shortcut.habit.hint',  tab: 'planning',  tone: 'positive' as Tone },
             { icon: Target,   labelKey: 'home.shortcut.budget.label', hintKey: 'home.shortcut.budget.hint', tab: 'financial', tone: 'warning' as Tone },
             { icon: Sparkles, labelKey: 'home.shortcut.chat.label',   hintKey: 'home.shortcut.chat.hint',   tab: 'chat',      tone: 'brand' as Tone },
-          ].map(({ icon: Icon, labelKey, hintKey, tab, tone }, i) => (
+          ].filter(sc => FINANCE_ENABLED || sc.tab !== FINANCE_TAB).map(({ icon: Icon, labelKey, hintKey, tab, tone }, i) => (
             <StaggerItem key={i}>
               <GlassCard tone={tone} onClick={() => onNavigate(tab)} className="p-4 text-start cursor-pointer group">
                 <span className={cn(

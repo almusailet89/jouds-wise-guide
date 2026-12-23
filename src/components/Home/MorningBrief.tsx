@@ -12,6 +12,7 @@ import { useChat } from '@/hooks/useChat';
 import { useLanguage } from '@/hooks/useLanguage';
 import { useToast } from '@/hooks/use-toast';
 import { cn } from '@/lib/utils';
+import { isFinanceKind } from '@/lib/featureScope';
 
 const ICON: Record<string, React.ComponentType<{ className?: string }>> = {
   prayer:  Bell,
@@ -193,7 +194,7 @@ export const MorningBrief: React.FC<Props> = ({ onActionClick }) => {
                     {prayerAr}
                   </div>
                 )}
-                {brief.highlights.slice(0, 3).map((h: BriefHighlight & { text_ar?: string; text_en?: string }, i: number) => {
+                {brief.highlights.filter((h: BriefHighlight) => !isFinanceKind(h.kind)).slice(0, 3).map((h: BriefHighlight & { text_ar?: string; text_en?: string }, i: number) => {
                   const Icon = ICON[h.kind] ?? Lightbulb;
                   const label = (h as any).text_ar ?? h.text ?? '';
                   return (

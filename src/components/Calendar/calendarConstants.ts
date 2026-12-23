@@ -1,3 +1,4 @@
+import { FINANCE_ENABLED } from '@/lib/featureScope';
 // Shared between SmartCalendar and the other Planning views (List, Kanban) so
 // category/priority colors stay visually consistent without duplicating them.
 export const CATEGORY_COLORS: Record<string, string> = {
@@ -8,7 +9,10 @@ export const CATEGORY_COLORS: Record<string, string> = {
   family:   'bg-jood-warn/12 text-jood-warn border border-jood-warn/25',
   work:     'bg-foreground/8 text-foreground/80 border border-foreground/15',
 };
-export const CATEGORY_KEYS = ['personal', 'finance', 'health', 'prayer', 'family', 'work'] as const;
+// 'finance' is parked (src/lib/featureScope.ts); the style entry above stays so old events still render
+export const CATEGORY_KEYS = (FINANCE_ENABLED
+  ? ['personal', 'finance', 'health', 'prayer', 'family', 'work']
+  : ['personal', 'health', 'prayer', 'family', 'work']) as readonly string[];
 export type CategoryKey = typeof CATEGORY_KEYS[number];
 
 export const PRIORITY_COLORS: Record<string, string> = {

@@ -3,6 +3,7 @@ import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from './useAuth';
 import { useToast } from './use-toast';
 import { bi } from '@/lib/i18n';
+import { FINANCE_ENABLED } from '@/lib/featureScope';
 
 // Database types based on our schema
 export interface Profile {
@@ -149,7 +150,8 @@ export const useFinancialData = () => {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    if (!user) { setLoading(false); return; }
+    // Finance is parked (src/lib/featureScope.ts): no fetch, no realtime channel.
+    if (!FINANCE_ENABLED || !user) { setLoading(false); return; }
     fetchFinancialData();
     // Realtime: financial_data changes via chat → FinanceExtras + HomeOverview update instantly
     const channel = (supabase as any)

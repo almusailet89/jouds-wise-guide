@@ -17,6 +17,7 @@ import { useLanguage } from '@/hooks/useLanguage';
 import { cn } from '@/lib/utils';
 import { JoodOrb } from '@/components/Voice/JoodOrb';
 import { Stagger, staggerItem, TONE, type Tone } from '@/components/ui/glass';
+import { FINANCE_ENABLED, isFinanceKind } from '@/lib/featureScope';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 interface Recommendation {
@@ -43,6 +44,8 @@ const KINDS = [
   { value: 'spiritual', label: 'روحية',     icon: Moon,       tone: 'positive' as Tone },
   { value: 'mood',      label: 'المزاج',    icon: SmilePlus,  tone: 'warning' as Tone },
 ] as const;
+
+const VISIBLE_KINDS = KINDS.filter(k => FINANCE_ENABLED || k.value !== 'finance');
 
 const kindConfig = (v: string) => KINDS.find(k => k.value === v) ?? KINDS[0];
 
@@ -74,7 +77,8 @@ export const AIRecommendations: React.FC<AIRecommendationsProps> = ({ onNavigate
       .order('created_at', { ascending: false })
       .order('priority', { ascending: false })
       .limit(100);
-    if (!error && data) setItems(data as Recommendation[]);
+    // Finance is parked: never show finance suggestions (src/lib/featureScope.ts)
+    if (!error && data) setItems((data as Recommendation[]).filter(r => !isFinanceKind(r.kind)));
     setLoading(false);
   }, [user]);
 
@@ -203,7 +207,7 @@ export const AIRecommendations: React.FC<AIRecommendationsProps> = ({ onNavigate
       {/* ── Filter tabs ─────────────────────────────────────────────────────── */}
       <Tabs value={filter} onValueChange={setFilter}>
         <TabsList className="p-1 gap-0.5 h-auto flex-wrap">
-          {KINDS.map(k => {
+          {VISIBLE_KINDS.map(k => {
             const Icon = k.icon;
             const n = counts[k.value as keyof typeof counts] ?? 0;
             return (

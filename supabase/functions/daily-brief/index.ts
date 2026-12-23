@@ -2,6 +2,7 @@ import "https://deno.land/x/xhr@0.1.0/mod.ts";
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.57.2";
 import { corsHeadersFor } from "../_shared/cors.ts";
+import { FINANCE_ENABLED } from "../_shared/finance-scope.ts";
 
 // ─── Riyadh-local date (YYYY-MM-DD) ──────────────────────────────────────────
 function riyadhDate(): string {
@@ -140,10 +141,13 @@ serve(async (req) => {
         .lte('due_date', today)
         .order('priority', { ascending: false })
         .limit(5),
-      supabase.from('financial_data').select('type, amount, currency, category, description, created_at')
-        .eq('user_id', user.id)
-        .order('created_at', { ascending: false })
-        .limit(5),
+      // Finance is parked for the release (see _shared/finance-scope.ts)
+      FINANCE_ENABLED
+        ? supabase.from('financial_data').select('type, amount, currency, category, description, created_at')
+            .eq('user_id', user.id)
+            .order('created_at', { ascending: false })
+            .limit(5)
+        : Promise.resolve({ data: [] }),
       fetchPrayerTimes(),
     ]);
 
@@ -234,15 +238,14 @@ Output valid JSON:
   "greeting_en": "${greetingEn}${displayName ? `, ${displayName}` : ''}",
   "content_ar": "brief in Arabic ending with CTA",
   "content_en": "brief in English ending with CTA",
-  "highlights": [{"kind":"prayer|finance|event|task","text_ar":"...","text_en":"..."}]
+  "highlights": [{"kind":"prayer|${FINANCE_ENABLED ? 'finance|' : ''}event|task","text_ar":"...","text_en":"..."}]
 }`;
 
     const USER_PROMPT = `Live data for today (${today}):
 
 EVENTS (calendar): ${eventsData.length ? eventsData.join(' | ') : 'none'}
 TASKS DUE: ${taskData.length ? taskData.join(' | ') : 'none'}
-FINANCE (recent): ${financeData.length ? financeData.join(' | ') : 'none'}
-NEXT PRAYER: ${prayerLineAr || 'none'}
+${FINANCE_ENABLED ? `FINANCE (recent): ${financeData.length ? financeData.join(' | ') : 'none'}\n` : ''}NEXT PRAYER: ${prayerLineAr || 'none'}
 USER NAME: ${displayName || nameFromMemory || '(unknown)'}
 PERIOD: ${period}
 
