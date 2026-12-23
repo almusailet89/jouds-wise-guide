@@ -94,10 +94,37 @@ const functionTools = [
   { type: "function", function: { name: "get_recent_moods", description: "Show recent mood logs, trends, and patterns. Trigger: 'مزاجي', 'كيف كان مزاجي', 'وش مزاجي آخر فترة', 'هل أنا تعبان كثير', 'وضعي النفسي', 'mood history', 'how have I been feeling', 'mood trend', 'stress levels', 'emotional wellbeing', 'am I doing okay'.", parameters: { type: "object", properties: { days: { type: "number", description: "How many days to look back. Default 7." } }, required: [] } } },
 ];
 
+// ── JOOD pilot scope (22 Dec 2026, Chairman approval) ─────────────────────────
+// Finance, savings goals, portfolio, wallet, email and WhatsApp drafts are off for the pilot.
+// Undo: remove this block and pass functionTools again (backup: jood-backups/2026-12-22/functions/ai-chat.json).
+const PILOT_BLOCKED = new Set([
+  'add_financial_entry', 'update_financial_entry', 'delete_financial_entry', 'get_financial_summary', 'get_wallet_balance',
+  'add_goal', 'update_goal', 'delete_goal', 'get_goals',
+  'add_portfolio_holding', 'update_portfolio_holding', 'delete_portfolio_holding', 'get_portfolio',
+  'compose_email', 'draft_whatsapp',
+]);
+const PILOT_TOOLS = functionTools.filter((t: any) => !PILOT_BLOCKED.has(t.function.name));
+// Riyadh time (UTC+3, no daylight saving). The server clock is UTC.
+function riyadhShifted(): Date { return new Date(Date.now() + 3 * 60 * 60 * 1000); }
+function riyadhTodayISO(): string { return riyadhShifted().toISOString().slice(0, 10); }
+function withRiyadhOffset(s: any): any {
+  if (typeof s !== 'string') return s;
+  const t = s.trim();
+  if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?$/.test(t)) return t + '+03:00';
+  return t;
+}
+
 async function executeFunction(functionCall: any, userId: string, supabase: any) {
   const { name } = functionCall;
   const args = typeof functionCall.arguments === 'string' ? JSON.parse(functionCall.arguments) : functionCall.arguments;
   const fmt = (n: number) => new Intl.NumberFormat('ar-SA', { maximumFractionDigits: 0 }).format(n);
+  if (PILOT_BLOCKED.has(name)) {
+    return { kind: 'info', summary: 'هذي الميزة غير متاحة في النسخة الحالية.', data: { feature_off: name } };
+  }
+  if (args && typeof args === 'object') {
+    if (args.starts_at) args.starts_at = withRiyadhOffset(args.starts_at);
+    if (args.ends_at) args.ends_at = withRiyadhOffset(args.ends_at);
+  }
 
   switch (name) {
     case 'add_task': {
@@ -141,14 +168,14 @@ async function executeFunction(functionCall: any, userId: string, supabase: any)
           .gt('ends_at', startsAt)
           .limit(2);
         if (clash?.length) {
-          const clashTime = new Date(clash[0].starts_at).toLocaleString('ar-SA', { hour: '2-digit', minute: '2-digit' });
+          const clashTime = new Date(clash[0].starts_at).toLocaleString('ar-SA', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Riyadh' });
           return { kind: 'event', summary: `⚠️ تنبيه: عندك تعارض مع "${clash[0].title}" الساعة ${clashTime}. تبيني أسجّله رغم التعارض، أو نلقى وقت ثاني؟`, data: { ...args, conflict: true } };
         }
       }
 
       const { error } = await supabase.from('events').insert({ user_id: userId, title: args.title, description: args.description || null, starts_at: startsAt, ends_at: endsAt, start_at: startsAt, end_at: endsAt, all_day: args.all_day ?? false, category: args.category || 'personal', location: args.location || null, reminder_min: args.reminder_min ?? 15, source: 'jood_ai' });
       if (error) throw new Error(`create_calendar_event: ${error.message}`);
-      const evtFmt = new Date(startsAt).toLocaleString('ar-SA', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+      const evtFmt = new Date(startsAt).toLocaleString('ar-SA', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Riyadh' });
 
       // Auto-create a follow-up task when booked as a project
       let projectTaskNote = '';
@@ -379,7 +406,7 @@ async function executeFunction(functionCall: any, userId: string, supabase: any)
       if (error) throw new Error(`update_event: ${error.message}`);
       const changes: string[] = [];
       if (args.new_title) changes.push(`الاسم: "${args.new_title}"`);
-      if (args.starts_at) changes.push(`الوقت: ${new Date(args.starts_at).toLocaleString('ar-SA', { weekday: 'long', month: 'long', day: 'numeric', hour: '2-digit', minute: '2-digit' })}`);
+      if (args.starts_at) changes.push(`الوقت: ${new Date(args.starts_at).toLocaleString('ar-SA', { weekday: 'long', month: 'long', day: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Riyadh' })}`);
       if (args.location)  changes.push(`المكان: ${args.location}`);
       const summary = changes.length
         ? `✓ عدّلت موعد "${ev.title}" — ${changes.join('، ')}`
@@ -626,10 +653,10 @@ async function executeFunction(functionCall: any, userId: string, supabase: any)
     // ═══ COMPOSITE: Daily Plan (Phase 2) ═════════════════════════════════════
     case 'get_daily_plan': {
       const now = new Date();
-      const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate()).toISOString();
-      const todayEnd   = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1).toISOString();
-      const tomorrowEnd = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 2).toISOString();
-      const todayISO = `${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,'0')}-${String(now.getDate()).padStart(2,'0')}`;
+      const todayISO = riyadhTodayISO();
+      const todayStart = new Date(`${todayISO}T00:00:00+03:00`).toISOString();
+      const todayEnd   = new Date(new Date(todayStart).getTime() + 86400000).toISOString();
+      const tomorrowEnd = new Date(new Date(todayStart).getTime() + 2 * 86400000).toISOString();
 
       // Parallel fetch: tasks, events, habits, mood
       const [tasksRes, eventsRes, habitsRes, moodRes, overdueRes] = await Promise.all([
@@ -660,7 +687,7 @@ async function executeFunction(functionCall: any, userId: string, supabase: any)
       const overdue = overdueRes.data || [];
 
       // Filter habits for today's day-of-week
-      const todayDow = now.getDay(); // 0=Sun
+      const todayDow = riyadhShifted().getUTCDay(); // 0=Sun, Riyadh day
       const todayHabits = habits.filter((h: any) => {
         if (h.frequency === 'daily') return true;
         if (h.frequency === 'weekly' && Array.isArray(h.target_days)) return h.target_days.includes(todayDow);
@@ -679,7 +706,7 @@ async function executeFunction(functionCall: any, userId: string, supabase: any)
       if (events.length) {
         const evLines = events.map((e: any) => {
           if (e.all_day) return `📅 ${e.title} (طول اليوم)${e.location ? ` 📍${e.location}` : ''}`;
-          const time = new Date(e.starts_at).toLocaleTimeString('ar-SA', { hour: '2-digit', minute: '2-digit' });
+          const time = new Date(e.starts_at).toLocaleTimeString('ar-SA', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Riyadh' });
           return `📅 ${time} — ${e.title}${e.location ? ` 📍${e.location}` : ''}`;
         });
         sections.push(`مواعيدك اليوم:\n${evLines.join('\n')}`);
@@ -925,7 +952,7 @@ function buildPreview(name: string, args: any, voiceMode: boolean): string {
   let preview = '';
   switch (name) {
     case 'create_calendar_event': {
-      const dt = args.starts_at ? new Date(args.starts_at).toLocaleString('ar-SA', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '';
+      const dt = args.starts_at ? new Date(args.starts_at).toLocaleString('ar-SA', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Riyadh' }) : '';
       preview = `موعد: "${args.title}" · ${dt}${args.location ? ` · 📍${args.location}` : ''}`; break;
     }
     case 'compose_email': preview = `إيميل لـ ${args.to}: "${args.subject}"`; break;
@@ -1197,16 +1224,17 @@ serve(async (req) => {
     const model = (voice_mode || isSimple) ? "gpt-4o-mini" : "gpt-4o";
     // Voice mode: slim context to last 4 messages (faster inference, fewer tokens)
     // Text mode: last 8 messages for richer context
-    const contextWindow = voice_mode ? 6 : 8;
+    const contextWindow = voice_mode ? 4 : 8;
     const trimmedContext = Array.isArray(context)
-      ? context.slice(-contextWindow).filter((m: any) => m && m.role && m.content).map((m: any) => ({ role: m.role, content: String(m.content).slice(0, voice_mode ? 600 : 2000) }))
+      ? context.slice(-contextWindow).filter((m: any) => m && m.role && m.content).map((m: any) => ({ role: m.role, content: String(m.content).slice(0, voice_mode ? 200 : 2000) }))
       : [];
 
     // System prompt
     stage = 'build_prompt';
-    const _now = new Date();
-    const TODAY = _now.toLocaleDateString('ar-SA', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' });
-    const TODAY_ISO = `${_now.getFullYear()}-${String(_now.getMonth() + 1).padStart(2, '0')}-${String(_now.getDate()).padStart(2, '0')}`;
+    const _now = riyadhShifted();
+    const TODAY = _now.toLocaleDateString('ar-SA', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric', timeZone: 'UTC' });
+    const NOW_TIME = _now.toISOString().slice(11, 16);
+    const TODAY_ISO = _now.toISOString().slice(0, 10);
     const langRule = respondInEnglish
       ? "🔴 User wrote in English — reply in English only for this message. No Arabic."
       : respondMixed
@@ -1224,7 +1252,7 @@ serve(async (req) => {
     const modeRules = voice_mode
       ? `وضع صوتي — شخصية جود الأنيقة (إلهام أميرة الطويل):
 • عربي سعودي أنيق مع كلمات إنجليزية طبيعية: schedule, budget, deadline, portfolio
-• ثلاث إلى ست جمل — طبيعية ومريحة للاستماع، لا مقطوعة ولا طويلة
+• جملتين أو ثلاث بالكثير — الإيجاز أناقة
 • ممنوع: markdown، قوائم، نقاط، رموز تعبيرية
 • عبارات جود: سويتها لك حبيبي، أكيد خليه عليّ، قولي وش تحتاج وأنا أرتبه لك
 • تأكيد قبل التنفيذ: يعني تبيني أضيف كذا ليوم كذا صح؟
@@ -1369,7 +1397,7 @@ ${modeRules}
 ⚡ قاعدة ذهبية: لا تقولي أبداً "ما عندي معلومات" — استعلمي بالأداة المناسبة أولاً. لو البيانات فاضية: "ما لقيت شي مسجّل — تبي نضيف؟"
 
 ═══ السياق ═══
-اليوم ${TODAY} (${TODAY_ISO}) · ${userContext}
+اليوم ${TODAY} (${TODAY_ISO}) · الساعة الآن ${NOW_TIME} بتوقيت الرياض · ${userContext}
 أسبوع العمل: ${workDaysAr} · الإجازة: ${weekendAr}
 احترمي أيام العمل والإجازة في الجدولة.${recentMoodContext}${knownFacts}${missingHint}
 
@@ -1378,6 +1406,10 @@ ${modeRules}
 • بدون تاريخ → اليوم · "بكرة" → +1 يوم · "الأسبوع الجاي" → +7 أيام
 • "نهاية الأسبوع" → أقرب جمعة/سبت · "الشهر الجاي" → +شهر
 • السنة ${TODAY_ISO.slice(0,4)} دائماً ما لم يُحدد غيرها
+• كل الأوقات بتوقيت الرياض: اكتبي starts_at و ends_at بصيغة ISO مع +03:00، مثل ${TODAY_ISO}T10:00:00+03:00. لو الوقت المطلوب اليوم فات، قولي ذلك واسألي.
+
+═══ نطاق النسخة الحالية ═══
+• غير متاح الآن: المالية والمصاريف والأهداف المالية والمحفظة والإيميل والواتساب والبحث في الإنترنت وقراءة الملفات والصوت. اعتذري بلطف بجملة وحدة واقترحي مهمة أو موعد بدلها.
 
 ═══ قواعد الأدوات ═══
 • get_* → نفّذي فوراً + تحليل مختصر + اقتراح
@@ -1406,12 +1438,12 @@ ${modeRules}
       model,
       messages,
       max_tokens: voice_mode
-        ? (responseMode === 'command' ? 200 : responseMode === 'planning' ? 350 : 280)
+        ? (responseMode === 'command' ? 60 : responseMode === 'planning' ? 120 : 100)
         : isSimple ? 350
         : responseMode === 'finance' || responseMode === 'planning' ? 1500
         : 1200,
       temperature: 0.7,
-      tools: functionTools,
+      tools: PILOT_TOOLS,
       tool_choice: shouldCommit ? 'required' : 'auto',
       parallel_tool_calls: true,
     };
