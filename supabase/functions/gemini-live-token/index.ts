@@ -2,6 +2,8 @@ import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.57.2";
 import { GoogleGenAI, Modality } from "npm:@google/genai@3.4.0";
 import { corsHeadersFor } from "../_shared/cors.ts";
+import { getProviderKey } from "../_shared/provider-keys.ts";
+import { recentHistory } from "../_shared/recent-history.ts";
 import { getPlanTier } from "../_shared/rate-limit.ts";
 import { LIVE_FUNCTION_DECLARATIONS } from "../_shared/live-tool-declarations.ts";
 
@@ -81,7 +83,7 @@ serve(async (req) => {
     const user = userData?.user;
     if (!user) return json({ error: "Invalid token" }, 401, corsHeaders);
 
-    const apiKey = Deno.env.get("GEMINI_API_KEY");
+    const apiKey = await getProviderKey(supabase, "gemini");
     if (!apiKey) return json({ error: "not_configured" }, 503, corsHeaders);
 
     // ── Monthly voice minutes ────────────────────────────────────────────────
@@ -115,6 +117,8 @@ serve(async (req) => {
     const model = Deno.env.get("GEMINI_LIVE_MODEL") ?? "gemini-3.8-live";
     const voice = Deno.env.get("GEMINI_LIVE_VOICE") ?? "Sulafat";
 
+    const history = await recentHistory(supabase, user.id);
+
     const liveConfig = {
       responseModalities: [Modality.AUDIO],
       systemInstruction: {
@@ -126,7 +130,7 @@ serve(async (req) => {
             nickname: profile?.jood_nickname ?? null,
             style: profile?.preferred_response_style ?? null,
             timezone,
-          }),
+          }) + history,
         }],
       },
       speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: voice } } },
