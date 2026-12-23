@@ -8,7 +8,7 @@
 @layer base {
   :root {
     /* JOOD Teal/Gold Two-tone System — full ramp */
-    --jood-teal-900:    14 60% 18%;   /* espresso anchor — brand signature */
+    --jood-teal-900:    182 62% 12%;   /* deep teal anchor */
     --jood-teal-800:    180 58% 16%;
     --jood-teal-700:    180 56% 22%;
     --jood-teal-600:    180 53% 28%;
@@ -39,9 +39,9 @@
     --card-foreground:      0 0% 10%;
     --popover:              40 30% 97%;
     --popover-foreground:   0 0% 10%;
-    --primary:              14 60% 18%;
+    --primary:              180 56% 22%;
     --primary-foreground:   40 30% 94%;
-    --primary-glow:         180 56% 22%;
+    --primary-glow:         180 53% 28%;
     --secondary:            36 43% 51%;
     --secondary-foreground: 40 30% 94%;
     --secondary-glow:       36 55% 66%;
@@ -56,17 +56,17 @@
     --ring:                 36 43% 51%;  /* gold focus — luxury signature */
 
     /* Charts — teal ramp + gold */
-    --chart-1: 14 60% 18%;
+    --chart-1: 182 62% 12%;
     --chart-2: 180 56% 22%;
     --chart-3: 180 50% 36%;
     --chart-4: 180 40% 55%;
     --chart-5: 36 43% 51%;
 
     /* Gradients */
-    --gradient-hero:    linear-gradient(135deg, hsl(14 60% 18%), hsl(180 56% 22%));
+    --gradient-hero:    linear-gradient(135deg, hsl(182 62% 12%), hsl(180 53% 28%));
     --gradient-gold:    linear-gradient(135deg, hsl(36 43% 51%), hsl(36 55% 66%));
-    --gradient-luxury:  linear-gradient(135deg, hsl(14 60% 18%), hsl(36 43% 51%));
-    --gradient-primary: linear-gradient(135deg, hsl(14 60% 18%), hsl(180 56% 22%));
+    --gradient-luxury:  linear-gradient(135deg, hsl(180 56% 22%), hsl(36 43% 51%));
+    --gradient-primary: linear-gradient(135deg, hsl(182 62% 12%), hsl(180 53% 28%));
     --gradient-secondary: linear-gradient(135deg, hsl(36 43% 51%), hsl(36 55% 66%));
 
     /* Shadows — warm gold-tinted per spec */
@@ -81,7 +81,7 @@
 
     --radius: 0.75rem;
 
-    --sidebar-background: 14 60% 16%;
+    --sidebar-background: 182 62% 12%;
     --sidebar-foreground: 40 30% 90%;
     --sidebar-primary: 36 43% 51%;
     --sidebar-primary-foreground: 40 30% 94%;
@@ -96,7 +96,7 @@
     --glass-border:      0 0% 100% / 0.75;
     --glass-edge:        36 60% 70% / 0.7;
     --glass-sheen:       0 0% 100% / 0.5;
-    --glass-shadow:      0 18px 40px -16px rgba(46, 26, 18, 0.35);
+    --glass-shadow:      0 18px 40px -16px rgba(10, 46, 46, 0.28);
     --ambient-base:      30 30% 84%;
     --ambient-gold:      30 80% 60% / 0.95;
     --ambient-teal:      182 50% 34% / 0.55;
