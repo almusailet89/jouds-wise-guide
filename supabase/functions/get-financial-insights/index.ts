@@ -1,12 +1,17 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { corsHeadersFor } from "../_shared/cors.ts";
+import { FINANCE_ENABLED, financeDisabledResponse } from "../_shared/finance-scope.ts";
 
 serve(async (req) => {
   const corsHeaders = corsHeadersFor(req);
   if (req.method === 'OPTIONS') {
     return new Response(null, { headers: corsHeaders });
   }
+
+  // Finance is parked for the release (see _shared/finance-scope.ts)
+  if (!FINANCE_ENABLED) return financeDisabledResponse(corsHeaders);
+
 
   try {
     const supabase = createClient(

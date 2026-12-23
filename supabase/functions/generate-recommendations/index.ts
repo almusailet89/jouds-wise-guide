@@ -1,6 +1,7 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.57.2";
 import { corsHeadersFor } from "../_shared/cors.ts";
+import { FINANCE_ENABLED } from "../_shared/finance-scope.ts";
 
 const ANTHROPIC_API = 'https://api.anthropic.com/v1/messages';
 const MODEL = 'claude-haiku-4-5-20251001';
@@ -39,9 +40,9 @@ serve(async (req) => {
     supabase.from('mood_logs').select('score,label,note,created_at').eq('user_id', userId).order('created_at', { ascending: false }).limit(14),
     supabase.from('tasks').select('title,priority,status,due_date').eq('user_id', userId).neq('status','completed').order('due_date').limit(10),
     supabase.from('habits').select('name,frequency,streak,is_active').eq('user_id', userId).eq('is_active', true).limit(10),
-    supabase.from('financial_data').select('type,amount,currency,category,created_at').eq('user_id', userId).order('created_at', { ascending: false }).limit(30),
-    supabase.from('goals').select('title,target_amount,saved_amount,target_date,status').eq('user_id', userId).eq('status','open').limit(5),
-    supabase.from('portfolio_holdings').select('symbol,name,asset_type,quantity,avg_price,current_price').eq('user_id', userId).limit(15),
+    FINANCE_ENABLED ? supabase.from('financial_data').select('type,amount,currency,category,created_at').eq('user_id', userId).order('created_at', { ascending: false }).limit(30) : Promise.resolve({ data: [] }),
+    FINANCE_ENABLED ? supabase.from('goals').select('title,target_amount,saved_amount,target_date,status').eq('user_id', userId).eq('status','open').limit(5) : Promise.resolve({ data: [] }),
+    FINANCE_ENABLED ? supabase.from('portfolio_holdings').select('symbol,name,asset_type,quantity,avg_price,current_price').eq('user_id', userId).limit(15) : Promise.resolve({ data: [] }),
   ]);
 
   // ── Summarise financials (no advice — facts only) ────────────────────────────
@@ -71,19 +72,22 @@ serve(async (req) => {
     mood: { entries: moods.slice(0, 7), avg: avgMood, trend: moodTrend },
     tasks: tasksRes.data ?? [],
     habits: habitsRes.data ?? [],
-    financial: {
-      summary: { income, expenses, savings, net: income - expenses },
-      top_expense_categories: topCats,
-      recent_count: txns.length,
-    },
-    goals: goalsRes.data ?? [],
-    portfolio: {
-      holdings_count: portfolio.length,
-      asset_types: [...new Set(portfolio.map(h => h.asset_type))],
-      total_value: Math.round(portfolioValue),
-      total_cost: Math.round(portfolioCost),
-      pnl_pct: portfolioCost > 0 ? (((portfolioValue - portfolioCost) / portfolioCost) * 100).toFixed(1) : null,
-    },
+    // Finance is parked for the release (see _shared/finance-scope.ts)
+    ...(FINANCE_ENABLED ? {
+      financial: {
+        summary: { income, expenses, savings, net: income - expenses },
+        top_expense_categories: topCats,
+        recent_count: txns.length,
+      },
+      goals: goalsRes.data ?? [],
+      portfolio: {
+        holdings_count: portfolio.length,
+        asset_types: [...new Set(portfolio.map(h => h.asset_type))],
+        total_value: Math.round(portfolioValue),
+        total_cost: Math.round(portfolioCost),
+        pnl_pct: portfolioCost > 0 ? (((portfolioValue - portfolioCost) / portfolioCost) * 100).toFixed(1) : null,
+      },
+    } : {}),
   };
 
   // ── Call Claude ──────────────────────────────────────────────────────────────
@@ -94,9 +98,9 @@ serve(async (req) => {
 
 Rules:
 - Output ONLY a JSON array, no markdown, no explanation.
-- Each item: { "kind": "finance|health|planning|spiritual|mood", "title": "short Arabic title ≤ 8 words", "body": "1–2 Arabic sentences with a specific insight or gentle nudge", "cta_label": "Arabic button label ≤ 4 words or null", "cta_target": "financial|planning|chat|null", "confidence": 0.0–1.0, "priority": 1–10 }
-- finance: ONLY generate if finance.transactions_count > 0 OR portfolio.holdings_count > 0. If both are 0, skip finance entirely. Never invent numbers.
-- health/mood: ONLY generate if mood_summary.total_logs > 0. If no logs, skip.
+- Each item: { "kind": "${FINANCE_ENABLED ? 'finance|' : ''}health|planning|spiritual|mood", "title": "short Arabic title ≤ 8 words", "body": "1–2 Arabic sentences with a specific insight or gentle nudge", "cta_label": "Arabic button label ≤ 4 words or null", "cta_target": "${FINANCE_ENABLED ? 'financial|' : ''}planning|chat|null", "confidence": 0.0–1.0, "priority": 1–10 }
+${FINANCE_ENABLED ? `- finance: ONLY generate if finance.transactions_count > 0 OR portfolio.holdings_count > 0. If both are 0, skip finance entirely. Never invent numbers.
+` : `- Do NOT generate finance recommendations: money, spending, savings, goals and investments are out of scope for this version.\n`}- health/mood: ONLY generate if mood_summary.total_logs > 0. If no logs, skip.
 - planning: based on overdue tasks, upcoming deadlines, habit streaks.
 - spiritual: based on memory/preferences about religious practice.
 - Higher priority (8–10) for time-sensitive or high-importance items.

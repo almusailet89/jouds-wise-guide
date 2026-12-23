@@ -9,6 +9,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Badge } from '@/components/ui/badge';
 import { Download, FileText, FileSpreadsheet, Loader2, Crown, Shield } from 'lucide-react';
 import { useToast } from '@/hooks/use-toast';
+import { FINANCE_ENABLED } from '@/lib/featureScope';
 
 export const ExportPanel = () => {
   const { exportFinancialData, exportTasks, exportMoodData, exportAllData, exporting } = useExport();
@@ -49,7 +50,7 @@ export const ExportPanel = () => {
     }
   };
 
-  const exportOptions = [
+  const allExportOptions = [
     {
       id: 'financial',
       title: L('البيانات المالية', 'Financial data'),
@@ -80,6 +81,8 @@ export const ExportPanel = () => {
       premium: true,
     },
   ];
+  // Finance is parked: no financial export while it is off (src/lib/featureScope.ts)
+  const exportOptions = allExportOptions.filter(o => FINANCE_ENABLED || o.id !== 'financial');
 
   return (
     <div className="space-y-5 font-arabic" dir={dir}>

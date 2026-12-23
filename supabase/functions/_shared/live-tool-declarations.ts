@@ -2,7 +2,9 @@
 // Implementations live in ./agent-tools.ts. Destructive tools (delete_*) are
 // intentionally left out of voice: a misheard word should never erase data.
 
-export const LIVE_TOOL_NAMES = new Set([
+import { FINANCE_ENABLED, FINANCE_TOOL_NAMES } from "./finance-scope.ts";
+
+const ALL_LIVE_TOOL_NAMES = [
   "get_daily_briefing",
   "get_tasks",
   "get_financial_summary",
@@ -17,16 +19,21 @@ export const LIVE_TOOL_NAMES = new Set([
   "update_event",
   "log_mood",
   "remember",
-]);
+];
+
+// Finance is parked for the release: the voice model never sees the finance tools.
+export const LIVE_TOOL_NAMES = new Set(
+  ALL_LIVE_TOOL_NAMES.filter(n => FINANCE_ENABLED || !FINANCE_TOOL_NAMES.has(n)),
+);
 
 const str = (description: string) => ({ type: "STRING", description });
 const num = (description: string) => ({ type: "NUMBER", description });
 const bool = (description: string) => ({ type: "BOOLEAN", description });
 
-export const LIVE_FUNCTION_DECLARATIONS = [
+const ALL_LIVE_FUNCTION_DECLARATIONS = [
   {
     name: "get_daily_briefing",
-    description: "Today's overview for the user: open tasks, upcoming events, habits, recent mood, finances and saved memories. Call this at the start of a conversation or when the user asks how their day looks.",
+    description: "Today's overview for the user: open tasks, upcoming events, habits, recent mood and saved memories. Call this at the start of a conversation or when the user asks how their day looks.",
     parameters: { type: "OBJECT", properties: {} },
   },
   {
@@ -167,3 +174,7 @@ export const LIVE_FUNCTION_DECLARATIONS = [
     },
   },
 ];
+
+export const LIVE_FUNCTION_DECLARATIONS = ALL_LIVE_FUNCTION_DECLARATIONS.filter(
+  d => FINANCE_ENABLED || !FINANCE_TOOL_NAMES.has(d.name),
+);

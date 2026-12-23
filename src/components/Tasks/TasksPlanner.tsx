@@ -7,6 +7,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Plus, Calendar, Clock, Tag } from "lucide-react";
 import { useTasks } from '@/hooks/useDatabase';
 import { useLanguage } from '@/hooks/useLanguage';
+import { FINANCE_ENABLED } from '@/lib/featureScope';
 
 const categoryColors = {
   finance:   'bg-green-100 text-green-800 border-green-200',
@@ -212,12 +213,16 @@ const TasksPlanner: React.FC = () => {
         </CardHeader>
         <CardContent>
           <div className="space-y-2">
-            <div className="p-3 rounded-lg bg-primary/10 border border-primary/20">
-              <p className="text-sm font-arabic">{tg('tasks.ai.savings')}</p>
-            </div>
-            <div className="p-3 rounded-lg bg-primary/10 border border-primary/20">
-              <p className="text-sm font-arabic">{tg('tasks.ai.portfolio')}</p>
-            </div>
+            {FINANCE_ENABLED && (
+              <>
+                <div className="p-3 rounded-lg bg-primary/10 border border-primary/20">
+                  <p className="text-sm font-arabic">{tg('tasks.ai.savings')}</p>
+                </div>
+                <div className="p-3 rounded-lg bg-primary/10 border border-primary/20">
+                  <p className="text-sm font-arabic">{tg('tasks.ai.portfolio')}</p>
+                </div>
+              </>
+            )}
             <div className="p-3 rounded-lg bg-primary/10 border border-primary/20">
               <p className="text-sm font-arabic">{tg('tasks.ai.wellness')}</p>
             </div>

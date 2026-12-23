@@ -35,24 +35,25 @@ import { useToast } from '@/hooks/use-toast';
 import { useLanguage } from '@/hooks/useLanguage';
 import { useMemories, type UserMemory } from '@/hooks/useMemories';
 import { cn } from '@/lib/utils';
+import { FINANCE_ENABLED } from '@/lib/featureScope';
 
 // ─── Smart-reply chips after an assistant message (max 4) ────────────────────
 const generateSmartReplies = (lastAssistant: string, lang: 'ar' | 'en', gender: 'male' | 'female' | null): string[] => {
   const has = (...needles: string[]) => needles.some(n => lastAssistant.includes(n));
   const f = gender === 'female';
   if (lang === 'en') {
-    if (has('zakat'))                            return ['Calculate now', 'Add to calendar', 'Send reminder', 'Tell me more'];
-    if (has('portfolio', 'stock', 'investment')) return ['Show portfolio', '5-year forecast', 'Investment suggestion', 'Tell me more'];
-    if (has('expense', 'spent', 'spend'))        return ['How much this month?', 'Categorize it', 'Delete last entry', 'Tell me more'];
+    if (FINANCE_ENABLED && has('zakat'))                            return ['Calculate now', 'Add to calendar', 'Send reminder', 'Tell me more'];
+    if (FINANCE_ENABLED && has('portfolio', 'stock', 'investment')) return ['Show portfolio', '5-year forecast', 'Investment suggestion', 'Tell me more'];
+    if (FINANCE_ENABLED && has('expense', 'spent', 'spend'))        return ['How much this month?', 'Categorize it', 'Delete last entry', 'Tell me more'];
     if (has('prayer', 'fajr', 'dhuhr'))          return ['Remind me in 10 min', 'Add to calendar', 'Next prayer time'];
     if (has('task', 'reminder'))                 return ["Today's tasks", 'Add task', 'Mark complete'];
     if (has('mood', 'stressed', 'happy'))        return ['Why?', 'Give me advice', 'Log again'];
     if (has('habit', 'streak'))                  return ['My streak?', 'Add habit', 'Daily reminder'];
     return ['Tell me more', 'Give me an example', 'Save this'];
   }
-  if (has('زكاة'))                       return [f ? 'احسبيها الآن' : 'احسبها الآن', f ? 'أضيفيها للتقويم' : 'أضفها للتقويم', 'اشرحي أكثر'];
-  if (has('سهم', 'محفظة', 'استثمار'))   return ['اعرضي لي المحفظة', 'التوقع لخمس سنوات', 'اقتراح استثمار', 'اشرحي أكثر'];
-  if (has('مصروف', 'صرف', 'أنفقت'))     return ['كم صرفت هذا الشهر؟', 'صنّفيها', 'اشرحي أكثر'];
+  if (FINANCE_ENABLED && has('زكاة'))                       return [f ? 'احسبيها الآن' : 'احسبها الآن', f ? 'أضيفيها للتقويم' : 'أضفها للتقويم', 'اشرحي أكثر'];
+  if (FINANCE_ENABLED && has('سهم', 'محفظة', 'استثمار'))   return ['اعرضي لي المحفظة', 'التوقع لخمس سنوات', 'اقتراح استثمار', 'اشرحي أكثر'];
+  if (FINANCE_ENABLED && has('مصروف', 'صرف', 'أنفقت'))     return ['كم صرفت هذا الشهر؟', 'صنّفيها', 'اشرحي أكثر'];
   if (has('صلاة', 'الفجر', 'الظهر'))    return ['ذكّريني بـ١٠ دقائق', 'وقت الصلاة القادمة', 'اشرحي أكثر'];
   if (has('مهمة', 'مهام', 'تذكير'))     return ['مهام اليوم', f ? 'أضيفي مهمة' : 'أضف مهمة', f ? 'علّمي كمكتمل' : 'علّم كمكتمل'];
   if (has('مزاج', 'متوتر', 'سعيد'))     return ['ليش؟', 'عطيني نصيحة', f ? 'سجّلي مرة ثانية' : 'سجّل مرة ثانية'];
@@ -81,7 +82,7 @@ const getMemorySuggestions = (
   }
 
   // 2. Finance signals
-  if (hasWord('ريال', 'SAR', 'محفظة', 'portfolio', 'سهم', 'stock', 'مصروف', 'expense')) {
+  if (FINANCE_ENABLED && hasWord('ريال', 'SAR', 'محفظة', 'portfolio', 'سهم', 'stock', 'مصروف', 'expense')) {
     pool.push(lang === 'ar' ? 'كيف حال ماليتي هذا الشهر؟' : 'How are my finances this month?');
     pool.push(lang === 'ar' ? (f ? 'سجّلي مصروف جديد' : 'سجّل مصروف جديد') : 'Log a new expense');
   }
@@ -609,7 +610,7 @@ export const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMessage }) => {
                 : t('chat.default.title')}
             </p>
             <p className="text-[11px] text-muted-foreground/70 font-arabic">
-              {t('chat.connected')}
+              {t(FINANCE_ENABLED ? 'chat.connected' : 'chat.connected.nofin')}
             </p>
           </div>
 

@@ -1,6 +1,7 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { corsHeadersFor } from "../_shared/cors.ts";
+import { FINANCE_ENABLED, financeDisabledResponse } from "../_shared/finance-scope.ts";
 import { checkAndIncrementRateLimit, getPlanTier } from "../_shared/rate-limit.ts";
 
 // Refreshes current_price for the CALLER's own stock/crypto holdings only.
@@ -73,6 +74,10 @@ serve(async (req) => {
       headers: { ...corsHeaders, "Access-Control-Allow-Methods": "POST, OPTIONS" },
     });
   }
+
+  // Finance is parked for the release (see _shared/finance-scope.ts)
+  if (!FINANCE_ENABLED) return financeDisabledResponse(corsHeaders);
+
   if (req.method !== "POST") {
     return json({ success: false, error: "method_not_allowed" }, 405, corsHeaders);
   }

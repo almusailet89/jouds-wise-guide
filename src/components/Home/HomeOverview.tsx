@@ -9,12 +9,14 @@ import {
   Target, Brain, Circle, Calendar,
 } from 'lucide-react';
 import { useAuth } from '@/hooks/useAuth';
-import { useProfile, useTasks, useFinancialData } from '@/hooks/useDatabase';
+import { useProfile, useTasks } from '@/hooks/useDatabase';
 import { useLanguage } from '@/hooks/useLanguage';
 import { useTimezone } from '@/hooks/useTimezone';
 import { supabase } from '@/integrations/supabase/client';
 import { cn } from '@/lib/utils';
 import { MorningBrief } from './MorningBrief';
+import { WalletCard } from './WalletCard';
+import { FINANCE_ENABLED, FINANCE_TAB, isFinanceKind } from '@/lib/featureScope';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 interface Recommendation {
@@ -39,45 +41,10 @@ interface HomeOverviewProps {
   onNavigate: (tab: string) => void;
 }
 
-// Share of this month's income already spent; arc caps at a full ring, label shows the real %.
-const SpendRing: React.FC<{ ratio: number; label: string }> = ({ ratio, label }) => {
-  const reduceMotion = useReducedMotion();
-  const size = 64;
-  const stroke = 6;
-  const r = (size - stroke) / 2;
-  const c = 2 * Math.PI * r;
-  const pct = Math.round(ratio * 100);
-  const over = ratio > 1;
-  const offset = c * (1 - Math.min(Math.max(ratio, 0), 1));
-
-  return (
-    <div className="relative flex-shrink-0" role="img" aria-label={`${label} ${pct}%`}>
-      <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} className="-rotate-90">
-        <circle cx={size / 2} cy={size / 2} r={r} fill="none" strokeWidth={stroke} className="stroke-muted-foreground/15" />
-        <motion.circle
-          cx={size / 2} cy={size / 2} r={r} fill="none" strokeWidth={stroke} strokeLinecap="round"
-          strokeDasharray={c}
-          initial={{ strokeDashoffset: reduceMotion ? offset : c }}
-          animate={{ strokeDashoffset: offset }}
-          transition={{ duration: reduceMotion ? 0 : 0.9, ease: [0.22, 1, 0.36, 1], delay: 0.3 }}
-          className={over ? 'stroke-destructive' : 'stroke-jood-gold-500'}
-        />
-      </svg>
-      <span className={cn(
-        'absolute inset-0 flex items-center justify-center text-xs font-bold font-mono',
-        over ? 'text-destructive' : 'text-foreground',
-      )}>
-        {pct}%
-      </span>
-    </div>
-  );
-};
-
 export const HomeOverview: React.FC<HomeOverviewProps> = ({ onNavigate }) => {
   const { user } = useAuth();
   const { profile } = useProfile();
   const { tasks, loading: tasksLoading } = useTasks();
-  const { financialData, loading: finLoading } = useFinancialData();
 
   const { t, lang } = useLanguage();
   const { formatTime, todayStr: tzTodayStr, currentHour } = useTimezone();
@@ -131,14 +98,17 @@ export const HomeOverview: React.FC<HomeOverviewProps> = ({ onNavigate }) => {
   // ── AI recommendations ──────────────────────────────────────────────────
   useEffect(() => {
     if (!user?.id) return;
-    (supabase as any).from('ai_recommendations')
+    let query = (supabase as any).from('ai_recommendations')
       .select('*')
       .eq('user_id', user.id)
-      .is('dismissed_at', null)
+      .is('dismissed_at', null);
+    // Finance is parked for the release: never surface finance tips.
+    if (!FINANCE_ENABLED) query = query.not('kind', 'in', '(finance,financial)');
+    query
       .order('created_at', { ascending: false })
       .limit(3)
       .then(({ data }: { data: Recommendation[] | null }) => {
-        setRecommendations(data ?? []);
+        setRecommendations((data ?? []).filter(r => !isFinanceKind(r.kind)));
       });
   }, [user?.id]);
 
@@ -235,27 +205,12 @@ export const HomeOverview: React.FC<HomeOverviewProps> = ({ onNavigate }) => {
     [tasks],
   );
 
-  const walletSummary = useMemo(() => {
-    const now = new Date();
-    const thisMonth = financialData.filter(f => new Date(f.created_at).getMonth() === now.getMonth());
-    const income = thisMonth.filter(f => f.type === 'income').reduce((s, f) => s + f.amount, 0);
-    const expenses = thisMonth.filter(f => f.type === 'expense').reduce((s, f) => s + f.amount, 0);
-    const balance = income - expenses;
-    const recent = financialData
-      .filter(f => f.type === 'expense')
-      .sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime())[0];
-    return { balance, income, expenses, recent };
-  }, [financialData]);
-
   const dismissRecommendation = async (id: string) => {
     await (supabase as any).from('ai_recommendations')
       .update({ dismissed_at: new Date().toISOString() })
       .eq('id', id);
     setRecommendations(r => r.filter(x => x.id !== id));
   };
-
-  const fmt = (n: number) =>
-    new Intl.NumberFormat('en', { style: 'currency', currency: 'SAR', maximumFractionDigits: 0 }).format(n);
 
   const WeatherIcon = weather?.icon ?? Sun;
 
@@ -353,8 +308,8 @@ export const HomeOverview: React.FC<HomeOverviewProps> = ({ onNavigate }) => {
         </Card>
       </motion.div>
 
-      {/* ── Main row: Tasks + Wallet ────────────────────────────────────────── */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+      {/* ── Main row: Tasks (+ Wallet when finance is enabled) ────────────────────────────────────────── */}
+      <div className={cn('grid grid-cols-1 gap-4', FINANCE_ENABLED && 'md:grid-cols-2')}>
 
         {/* Today's Tasks */}
         <motion.div
@@ -413,82 +368,8 @@ export const HomeOverview: React.FC<HomeOverviewProps> = ({ onNavigate }) => {
           </Card>
         </motion.div>
 
-        {/* Wallet Summary */}
-        <motion.div
-          initial={{ opacity: 0, y: 12 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ delay: 0.2, duration: 0.4 }}
-        >
-          <Card className="jood-card h-full">
-            <CardContent className="p-4 space-y-3">
-              <div className="flex items-center justify-between">
-                <h3 className="text-sm font-bold font-arabic flex items-center gap-2">
-                  <Wallet className="w-4 h-4 text-jood-gold-500" />
-                  {t('home.wallet.title')}
-                </h3>
-                <Button
-                  variant="ghost" size="sm"
-                  onClick={() => onNavigate('financial')}
-                  className="h-7 text-[11px] font-arabic text-muted-foreground hover:text-foreground"
-                >
-                  {t('home.wallet.details')} <ChevronRight className="w-3 h-3 mr-0.5 rotate-180" />
-                </Button>
-              </div>
-
-              {finLoading ? (
-                <div className="space-y-2 animate-pulse">
-                  <div className="h-4 bg-muted/40 rounded w-1/2" />
-                  <div className="h-8 bg-muted/40 rounded w-2/3" />
-                  <div className="grid grid-cols-2 gap-2 pt-2 border-t border-border/30">
-                    <div className="h-6 bg-muted/30 rounded" />
-                    <div className="h-6 bg-muted/30 rounded" />
-                  </div>
-                </div>
-              ) : (
-              <>
-              <div className="flex items-center justify-between gap-3">
-                <div>
-                  <p className="text-[10px] text-muted-foreground font-arabic">{t('home.wallet.balance')}</p>
-                  <p className={cn(
-                    'text-2xl font-bold font-mono mt-0.5',
-                    walletSummary.balance >= 0 ? 'text-jood-ok' : 'text-destructive',
-                  )}>
-                    <bdi dir="ltr">{fmt(walletSummary.balance)}</bdi>
-                  </p>
-                </div>
-                {walletSummary.income > 0 && (
-                  <SpendRing
-                    ratio={walletSummary.expenses / walletSummary.income}
-                    label={t('home.wallet.expenses')}
-                  />
-                )}
-              </div>
-
-              <div className="grid grid-cols-2 gap-2 pt-2 border-t border-border/30">
-                <div>
-                  <p className="text-[10px] text-muted-foreground font-arabic">{t('home.wallet.income')}</p>
-                  <p className="text-sm font-bold font-mono text-jood-teal-500"><bdi dir="ltr">{fmt(walletSummary.income)}</bdi></p>
-                </div>
-                <div>
-                  <p className="text-[10px] text-muted-foreground font-arabic">{t('home.wallet.expenses')}</p>
-                  <p className="text-sm font-bold font-mono text-jood-gold-500"><bdi dir="ltr">{fmt(walletSummary.expenses)}</bdi></p>
-                </div>
-              </div>
-
-              {walletSummary.recent && (
-                <div className="p-2 rounded-xl bg-muted/30 flex items-center gap-2">
-                  <TrendingUp className="w-3.5 h-3.5 text-muted-foreground" />
-                  <div className="flex-1 min-w-0">
-                    <p className="text-[11px] text-muted-foreground font-arabic">{t('home.wallet.last')}</p>
-                    <p className="text-xs font-arabic truncate">{walletSummary.recent.label} · <bdi dir="ltr">{fmt(walletSummary.recent.amount)}</bdi></p>
-                  </div>
-                </div>
-              )}
-              </>
-              )}
-            </CardContent>
-          </Card>
-        </motion.div>
+        {/* Wallet Summary — finance is parked; see src/lib/featureScope.ts */}
+        {FINANCE_ENABLED && <WalletCard onNavigate={onNavigate} />}
       </div>
 
       {/* ── Today at a Glance: Events + Habits ─────────────────────────────── */}
@@ -636,13 +517,13 @@ export const HomeOverview: React.FC<HomeOverviewProps> = ({ onNavigate }) => {
         transition={{ delay: 0.32, duration: 0.4 }}
       >
         <h3 className="text-sm font-bold font-arabic mb-2 px-1">{t('home.shortcuts.title')}</h3>
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+        <div className={cn('grid grid-cols-2 gap-3', FINANCE_ENABLED ? 'md:grid-cols-4' : 'md:grid-cols-3')}>
           {[
             { icon: Mic,      labelKey: 'home.shortcut.voice.label',  hintKey: 'home.shortcut.voice.hint',  tab: 'chat',      gold: true  },
             { icon: Flame,    labelKey: 'home.shortcut.habit.label',  hintKey: 'home.shortcut.habit.hint',  tab: 'planning',  gold: false },
             { icon: Target,   labelKey: 'home.shortcut.budget.label', hintKey: 'home.shortcut.budget.hint', tab: 'financial', gold: true  },
             { icon: Sparkles, labelKey: 'home.shortcut.chat.label',   hintKey: 'home.shortcut.chat.hint',   tab: 'chat',      gold: false },
-          ].map(({ icon: Icon, labelKey, hintKey, tab, gold }, i) => (
+          ].filter(sc => FINANCE_ENABLED || sc.tab !== FINANCE_TAB).map(({ icon: Icon, labelKey, hintKey, tab, gold }, i) => (
             <button
               key={i}
               onClick={() => onNavigate(tab)}
