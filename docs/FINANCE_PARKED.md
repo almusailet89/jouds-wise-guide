@@ -52,4 +52,13 @@ Server functions to redeploy when you change the secret:
 ## Known gaps
 
 - The ElevenLabs voice agent's prompt and tool list are configured in ElevenLabs, not here. The webhook refuses finance tools, but the agent may still try to call them until its tool list is edited there.
-- A Supabase function only changes when it is deployed. Until then the deployed versions still behave as before.
+- A Supabase function only changes when it is deployed.
+
+## Live server state (checked 23 Dec 2026): do not bulk-deploy
+
+The live functions are **ahead of this repo**. On 22 Dec 2026 a pilot change replaced several with "feature_off" stubs (HTTP 503) straight on Supabase.
+
+- **Finance:** `manage-finance`, `manage-portfolio`, `get-financial-insights`, `get-financial-news`, `zakat-calc`, `refresh-prices` and `finance-actions` are stubs. To bring finance back, deploy the repo versions as well as setting the secret.
+- **Voice:** `gemini-live-token`, `gemini-live-tools` and `jood-agent-tools` are stubs. **Deploying the repo versions turns voice back on.**
+- **`daily-brief`:** the live version has a rate limit, a Riyadh-time fix and text-only wording that this repo lacks. Port those before deploying it.
+- **`generate-recommendations`:** live matches this repo (version 8).

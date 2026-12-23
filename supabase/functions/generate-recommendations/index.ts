@@ -2,6 +2,11 @@ import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.57.2";
 import { corsHeadersFor } from "../_shared/cors.ts";
 import { FINANCE_ENABLED } from "../_shared/finance-scope.ts";
+import { checkAndIncrementRateLimit } from "../_shared/rate-limit.ts";
+
+// 2026-12-21 security hardening: 10 generations per user per hour.
+
+const isFinanceLabel = (v: unknown) => v === 'finance' || v === 'financial';
 
 const ANTHROPIC_API = 'https://api.anthropic.com/v1/messages';
 const MODEL = 'claude-haiku-4-5-20251001';
@@ -30,6 +35,13 @@ serve(async (req) => {
   if (authErr || !user) return new Response(JSON.stringify({ error: 'invalid token' }), { status: 401, headers: cors });
 
   const userId = user.id;
+
+  const rl = await checkAndIncrementRateLimit(supabase, userId, 'generate-recommendations', 10);
+  if (rl.limited) {
+    return new Response(JSON.stringify({ error: 'rate_limited', resets_at: rl.resetsAt }), {
+      status: 429, headers: { ...cors, 'Content-Type': 'application/json' },
+    });
+  }
 
   // ── Gather context in parallel ───────────────────────────────────────────────
   const [
@@ -68,7 +80,7 @@ serve(async (req) => {
     : 'unknown';
 
   const context = {
-    memory: memoryRes.data ?? [],
+    memory: (memoryRes.data ?? []).filter((m: any) => FINANCE_ENABLED || !isFinanceLabel(m.category)),
     mood: { entries: moods.slice(0, 7), avg: avgMood, trend: moodTrend },
     tasks: tasksRes.data ?? [],
     habits: habitsRes.data ?? [],
@@ -137,6 +149,7 @@ ${FINANCE_ENABLED ? `- finance: ONLY generate if finance.transactions_count > 0 
     const cleaned = raw.replace(/```json|```/g, '').trim();
     recs = JSON.parse(cleaned);
     if (!Array.isArray(recs)) recs = [];
+    if (!FINANCE_ENABLED) recs = recs.filter(r => !isFinanceLabel(r.kind) && !isFinanceLabel(r.cta_target));
   } catch (e) {
     console.error('Claude parse error', e);
     return new Response(JSON.stringify({ error: 'generation_failed' }), { status: 500, headers: cors });
