@@ -8,7 +8,7 @@
 @layer base {
   :root {
     /* JOOD Teal/Gold Two-tone System — full ramp */
-    --jood-teal-900:    14 60% 18%;   /* espresso anchor — brand signature */
+    --jood-teal-900:    182 62% 12%;   /* deep teal anchor */
     --jood-teal-800:    180 58% 16%;
     --jood-teal-700:    180 56% 22%;
     --jood-teal-600:    180 53% 28%;
@@ -39,9 +39,9 @@
     --card-foreground:      0 0% 10%;
     --popover:              40 30% 97%;
     --popover-foreground:   0 0% 10%;
-    --primary:              14 60% 18%;
+    --primary:              180 56% 22%;
     --primary-foreground:   40 30% 94%;
-    --primary-glow:         180 56% 22%;
+    --primary-glow:         180 53% 28%;
     --secondary:            36 43% 51%;
     --secondary-foreground: 40 30% 94%;
     --secondary-glow:       36 55% 66%;
@@ -56,17 +56,17 @@
     --ring:                 36 43% 51%;  /* gold focus — luxury signature */
 
     /* Charts — teal ramp + gold */
-    --chart-1: 14 60% 18%;
+    --chart-1: 182 62% 12%;
     --chart-2: 180 56% 22%;
     --chart-3: 180 50% 36%;
     --chart-4: 180 40% 55%;
     --chart-5: 36 43% 51%;
 
     /* Gradients */
-    --gradient-hero:    linear-gradient(135deg, hsl(14 60% 18%), hsl(180 56% 22%));
+    --gradient-hero:    linear-gradient(135deg, hsl(182 62% 12%), hsl(180 53% 28%));
     --gradient-gold:    linear-gradient(135deg, hsl(36 43% 51%), hsl(36 55% 66%));
-    --gradient-luxury:  linear-gradient(135deg, hsl(14 60% 18%), hsl(36 43% 51%));
-    --gradient-primary: linear-gradient(135deg, hsl(14 60% 18%), hsl(180 56% 22%));
+    --gradient-luxury:  linear-gradient(135deg, hsl(180 56% 22%), hsl(36 43% 51%));
+    --gradient-primary: linear-gradient(135deg, hsl(182 62% 12%), hsl(180 53% 28%));
     --gradient-secondary: linear-gradient(135deg, hsl(36 43% 51%), hsl(36 55% 66%));
 
     /* Shadows — warm gold-tinted per spec */
@@ -81,7 +81,7 @@
 
     --radius: 0.75rem;
 
-    --sidebar-background: 14 60% 16%;
+    --sidebar-background: 182 62% 12%;
     --sidebar-foreground: 40 30% 90%;
     --sidebar-primary: 36 43% 51%;
     --sidebar-primary-foreground: 40 30% 94%;
@@ -96,7 +96,7 @@
     --glass-border:      0 0% 100% / 0.75;
     --glass-edge:        36 60% 70% / 0.7;
     --glass-sheen:       0 0% 100% / 0.5;
-    --glass-shadow:      0 18px 40px -16px rgba(46, 26, 18, 0.35);
+    --glass-shadow:      0 18px 40px -16px rgba(10, 46, 46, 0.28);
     --ambient-base:      30 30% 84%;
     --ambient-gold:      30 80% 60% / 0.95;
     --ambient-teal:      182 50% 34% / 0.55;
@@ -106,58 +106,74 @@
   }
 
   .dark {
-    --background:           14 60% 8%;
-    --foreground:           40 30% 94%;
-    --card:                 14 60% 11%;
-    --card-foreground:      40 30% 94%;
-    --popover:              14 60% 8%;
-    --popover-foreground:   40 30% 94%;
-    --primary:              180 50% 36%;
-    --primary-foreground:   14 60% 8%;
-    --primary-glow:         180 56% 44%;
-    --secondary:            36 43% 51%;
-    --secondary-foreground: 14 60% 8%;
-    --secondary-glow:       36 55% 66%;
-    --muted:                14 40% 15%;
-    --muted-foreground:     40 20% 65%;
-    --accent:               14 40% 15%;
-    --accent-foreground:    36 43% 51%;
-    --destructive:          0 62% 50%;
-    --destructive-foreground: 40 30% 94%;
-    --border:               14 40% 20%;
-    --input:                14 40% 20%;
-    --ring:                 36 43% 51%;  /* gold focus — luxury signature */
-    --chart-1: 180 50% 46%;
-    --chart-2: 180 56% 34%;
-    --chart-3: 14 60% 28%;
-    --chart-4: 180 40% 65%;
-    --chart-5: 36 43% 61%;
-    --shadow-luxury:  0 8px 24px rgba(184, 146, 74, 0.18);
-    --shadow-gold:    0 5px 20px -5px rgba(184, 146, 74, 0.5);
-    --shadow-elegant: 0 4px 20px -2px rgba(0, 0, 0, 0.4);
-    --sidebar-background: 14 60% 6%;
-    --sidebar-foreground: 40 30% 90%;
-    --sidebar-primary: 36 43% 51%;
-    --sidebar-primary-foreground: 14 60% 6%;
-    --sidebar-accent: 14 50% 12%;
-    --sidebar-accent-foreground: 40 30% 90%;
-    --sidebar-border: 14 40% 15%;
-    --sidebar-ring: 180 50% 36%;
+    /* Near-black glass (#0a0a0f): white/5 surfaces, white/10 hairlines,
+       emerald/teal for positive, amber for warnings. Light theme is untouched. */
+    --background:           240 20% 5%;
+    --foreground:           0 0% 96%;
+    --card:                 240 14% 9%;
+    --card-foreground:      0 0% 96%;
+    --popover:              240 16% 8%;
+    --popover-foreground:   0 0% 96%;
+    --primary:              168 76% 42%;
+    --primary-foreground:   240 20% 5%;
+    --primary-glow:         166 80% 52%;
+    --secondary:            38 60% 58%;
+    --secondary-foreground: 240 20% 5%;
+    --secondary-glow:       42 70% 74%;
+    --muted:                240 8% 13%;
+    --muted-foreground:     240 6% 66%;
+    --accent:               240 8% 16%;
+    --accent-foreground:    0 0% 96%;
+    --destructive:          0 78% 60%;
+    --destructive-foreground: 0 0% 100%;
+    --border:               240 6% 17%;
+    --input:                240 6% 20%;
+    --ring:                 168 76% 42%;
+    --chart-1: 160 84% 45%;
+    --chart-2: 178 70% 45%;
+    --chart-3: 38 92% 55%;
+    --chart-4: 200 90% 62%;
+    --chart-5: 262 80% 72%;
+    /* Brand ramps for dark: deep luminous teal backgrounds, champagne gold stays the premium accent */
+    --jood-teal-900: 168 55% 14%;
+    --jood-teal-800: 169 58% 18%;
+    --jood-teal-700: 170 60% 24%;
+    --jood-teal-600: 171 62% 32%;
+    --jood-teal-500: 170 68% 40%;
+    --jood-teal-400: 168 72% 50%;
+    --jood-teal-300: 166 74% 62%;
+    --jood-gold-500: 38 60% 58%;
+    --jood-gold-400: 40 65% 66%;
+    --jood-gold-300: 42 70% 74%;
+    --shadow-luxury:  0 8px 32px rgba(16, 185, 129, 0.18);
+    --shadow-gold:    0 6px 28px -6px rgba(212, 165, 90, 0.5);
+    --shadow-elegant: 0 8px 32px rgba(0, 0, 0, 0.45);
+    --sidebar-background: 240 18% 6%;
+    --sidebar-foreground: 0 0% 90%;
+    --sidebar-primary: 168 76% 42%;
+    --sidebar-primary-foreground: 240 20% 5%;
+    --sidebar-accent: 240 8% 14%;
+    --sidebar-accent-foreground: 0 0% 96%;
+    --sidebar-border: 240 6% 17%;
+    --sidebar-ring: 168 76% 42%;
 
-    /* Glass — smoked espresso over a Maghrib backdrop */
-    --glass-fill:        14 40% 11%;
-    --glass-alpha:       0.36;
-    --glass-border:      40 30% 94% / 0.12;
-    --glass-edge:        36 60% 70% / 0.45;
-    --glass-sheen:       40 40% 96% / 0.08;
-    --glass-shadow:      0 20px 50px -18px rgba(0, 0, 0, 0.7);
-    --ambient-base:      14 50% 5%;
-    --ambient-gold:      28 75% 48% / 0.6;
-    --ambient-teal:      182 55% 28% / 0.65;
-    --ambient-amber:     12 60% 30% / 0.5;
-    --ambient-haze:      14 40% 16% / 0.4;
-    --ambient-pattern-opacity: 0.06;
+    /* Glass — white @ 5% over near-black, 1px white @ 10% border */
+    --glass-fill:        0 0% 100%;
+    --glass-alpha:       0.05;
+    --glass-border:      0 0% 100% / 0.10;
+    --glass-edge:        0 0% 100% / 0.16;
+    --glass-sheen:       0 0% 100% / 0.04;
+    --glass-shadow:      0 8px 32px rgba(0, 0, 0, 0.45);
+    --ambient-base:      240 20% 5%;
+    --ambient-gold:      174 80% 42% / 0.16;
+    --ambient-teal:      160 84% 39% / 0.16;
+    --ambient-amber:     38 92% 50% / 0.07;
+    --ambient-haze:      240 20% 10% / 0.4;
+    --ambient-pattern-opacity: 0.03;
   }
+
+  /* Dense surfaces (dialogs, menus, toasts) need an opaque-ish dark fill, not white@88% */
+  .dark .glass-dense { --glass-fill: 240 16% 9%; }
 }
 
 @layer base {
@@ -278,6 +294,12 @@
     box-shadow: 0 8px 28px rgba(184,146,74,0.5);
   }
   .jood-btn-primary:active { transform: scale(0.96); }
+  .dark .jood-btn-primary {
+    background: linear-gradient(135deg, hsl(168 76% 44%), hsl(178 70% 38%));
+    color: hsl(240 20% 5%);
+    box-shadow: 0 0 28px -6px rgb(20 184 166 / 0.7);
+  }
+  .dark .jood-btn-primary:hover { filter: brightness(1.1); box-shadow: 0 0 36px -4px rgb(20 184 166 / 0.85); }
 
   .jood-btn-outline {
     @apply inline-flex items-center justify-center gap-2 px-6 py-3 rounded-full font-semibold text-sm cursor-pointer;
@@ -291,10 +313,47 @@
     background: hsl(var(--jood-gold-500) / 0.06);
   }
 
+  /* ── Glass kit utilities ────────────────────────────────────────────── */
+  /* glass-card: the base card surface — backdrop-blur-xl, white/5, 1px white/10, rounded-2xl */
+  .glass-card { @apply glass rounded-2xl; }
+  .glass-card-hover { transition: background-color 250ms ease, border-color 250ms ease, box-shadow 250ms ease; }
+  @media (hover: hover) {
+    .dark .glass-card-hover:hover { --glass-alpha: 0.08; --glass-border: 0 0% 100% / 0.2; }
+    .glass-card-hover:hover { --glass-border: 36 60% 60% / 0.55; }
+  }
+  .glass-row {
+    @apply rounded-xl border border-white/10 bg-white/40 backdrop-blur-md;
+    transition: background-color 200ms ease, border-color 200ms ease;
+  }
+  .dark .glass-row { @apply border-white/5 bg-white/[0.03]; }
+  .dark .glass-row:hover { @apply border-white/15 bg-white/[0.07]; }
+  .glow-emerald { box-shadow: 0 0 44px -10px rgb(16 185 129 / 0.55), var(--glass-shadow); }
+  .glow-teal    { box-shadow: 0 0 44px -10px rgb(20 184 166 / 0.55), var(--glass-shadow); }
+  .glow-amber   { box-shadow: 0 0 44px -10px rgb(245 158 11 / 0.55), var(--glass-shadow); }
+  .glow-rose    { box-shadow: 0 0 44px -10px rgb(244 63 94 / 0.5),   var(--glass-shadow); }
+  /* Gradient accent border (pricing / featured cards): masked 1px ring, glass fill stays */
+  .gradient-border { position: relative; }
+  .gradient-border::after {
+    content: ''; position: absolute; inset: 0; border-radius: inherit; padding: 1px; pointer-events: none;
+    background: linear-gradient(135deg, rgb(45 212 191 / 0.9), rgb(255 255 255 / 0.06) 40%, rgb(245 158 11 / 0.8));
+    -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+    -webkit-mask-composite: xor; mask-composite: exclude;
+  }
+  .tabular { font-variant-numeric: tabular-nums; }
+
   /* Legacy aliases so existing components stay unbroken */
   .luxury-card   { @apply jood-card; }
   .luxury-button { @apply jood-btn-primary; }
   .jood-container { @apply min-h-screen bg-background; }
+
+  /* Accent TEXT that was tuned for light backgrounds → readable teal/gold on near-black glass.
+     (0,2,0) beats plain utilities but loses to explicit dark: variants, so deliberate dark styles still win. */
+  .dark .text-jood-teal-800, .dark .text-jood-teal-700, .dark .text-jood-teal-600 { color: rgb(94 234 212); }
+  .dark .text-jood-gold-800, .dark .text-jood-gold-700, .dark .text-jood-gold-600 { color: rgb(252 211 77); }
+
+  /* Dark typography: body copy white @ 90%, headings white @ 100% (low specificity so utilities still win) */
+  :where(.dark) body { color: rgb(255 255 255 / 0.9); }
+  :where(.dark) :is(h1, h2, h3, h4) { color: #fff; }
 
   .avatar-breathing { animation: avatar-breathe 4.5s ease-in-out infinite; }
   .avatar-glow { box-shadow: 0 0 32px hsl(var(--jood-gold-500) / 0.45); }
@@ -326,9 +385,9 @@
     border: 1px solid hsl(var(--jood-teal-500) / 0.2);
   }
   .dark .signal-chip {
-    background: hsl(var(--jood-teal-500) / 0.12);
-    color: hsl(var(--jood-gold-300));
-    border-color: hsl(var(--jood-gold-500) / 0.2);
+    background: rgb(20 184 166 / 0.12);
+    color: rgb(94 234 212);
+    border-color: rgb(20 184 166 / 0.28);
   }
 
   .islamic-ring { animation: islamic-rotate 60s linear infinite; opacity: 0.06; }

@@ -1,5 +1,6 @@
 import React, { useEffect } from 'react';
-import { Card, CardContent } from '@/components/ui/card';
+import { Switch } from '@/components/ui/switch';
+import { Stagger, GlassSection, GlassSettingRow } from '@/components/ui/glass';
 import { Badge } from '@/components/ui/badge';
 import { useLanguage } from '@/hooks/useLanguage';
 
@@ -158,15 +159,27 @@ const INTEGRATIONS: Integration[] = [
   },
 ];
 
+const CATEGORY_LABEL: Record<Integration['category'], { ar: string; en: string }> = {
+  communication: { ar: 'التواصل', en: 'Communication' },
+  calendar:      { ar: 'التقويم', en: 'Calendars' },
+  productivity:  { ar: 'الإنتاجية', en: 'Productivity' },
+  finance:       { ar: 'المالية', en: 'Finance' },
+};
+
 // These providers have no verified connection backend yet. Never accept keys or
-// report a connection based on browser-local state.
+// report a connection based on browser-local state — so every switch is locked off.
 const IntegrationsHub: React.FC = () => {
   const { lang, dir, t } = useLanguage();
+  const L = lang === 'ar' ? 'ar' : 'en';
 
   useEffect(() => {
     // Retire API keys saved by the previous simulated integration screen.
     localStorage.removeItem('jood.integrations');
   }, []);
+
+  const groups = (Object.keys(CATEGORY_LABEL) as Integration['category'][])
+    .map(cat => ({ cat, items: INTEGRATIONS.filter(i => i.category === cat) }))
+    .filter(g => g.items.length > 0);
 
   return (
     <section className="space-y-5" dir={dir} aria-labelledby="integrations-title">
@@ -178,21 +191,27 @@ const IntegrationsHub: React.FC = () => {
             : 'External service connections are not available yet. Connection options will appear here when they are ready to use.'}
         </p>
       </div>
-      <div className="grid gap-3 sm:grid-cols-2">
-        {INTEGRATIONS.map(integration => (
-          <Card key={integration.id}>
-            <CardContent className="p-4 flex items-center gap-3">
-              <span aria-hidden="true" className="text-2xl">{integration.icon}</span>
-              <span className="font-arabic font-medium flex-1">
-                {lang === 'ar' ? integration.nameAr : integration.name}
-              </span>
-              <Badge variant="secondary" className="font-arabic">
-                {lang === 'ar' ? 'غير متاح بعد' : 'Not available yet'}
-              </Badge>
-            </CardContent>
-          </Card>
+      <Stagger className="grid items-start gap-4 lg:grid-cols-2">
+        {groups.map(({ cat, items }) => (
+          <GlassSection key={cat} title={CATEGORY_LABEL[cat][L]} description={`${items.length} ${L === 'ar' ? 'خدمات' : 'services'}`}>
+            {items.map(integration => (
+              <GlassSettingRow
+                key={integration.id}
+                title={`${integration.icon}  ${L === 'ar' ? integration.nameAr : integration.name}`}
+                description={L === 'ar' ? integration.descAr : integration.description}
+                control={
+                  <div className="flex items-center gap-3">
+                    <Badge variant="outline" className="font-arabic hidden sm:inline-flex">
+                      {L === 'ar' ? 'غير متاح بعد' : 'Not available yet'}
+                    </Badge>
+                    <Switch checked={false} disabled aria-label={L === 'ar' ? integration.nameAr : integration.name} />
+                  </div>
+                }
+              />
+            ))}
+          </GlassSection>
         ))}
-      </div>
+      </Stagger>
     </section>
   );
 };

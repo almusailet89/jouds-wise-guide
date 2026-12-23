@@ -15,6 +15,8 @@ import { useAuth } from '@/hooks/useAuth';
 import { useToast } from '@/hooks/use-toast';
 import { useLanguage } from '@/hooks/useLanguage';
 import { cn } from '@/lib/utils';
+import { JoodOrb } from '@/components/Voice/JoodOrb';
+import { Stagger, staggerItem, TONE, type Tone } from '@/components/ui/glass';
 import { FINANCE_ENABLED, isFinanceKind } from '@/lib/featureScope';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
@@ -35,25 +37,17 @@ interface Recommendation {
 
 // ─── Kind config ──────────────────────────────────────────────────────────────
 const KINDS = [
-  { value: 'all',       label: 'الكل',      icon: Sparkles,  color: 'text-jood-gold-500' },
-  { value: 'finance',   label: 'مالية',     icon: TrendingUp, color: 'text-jood-teal-700' },
-  { value: 'health',    label: 'صحة',       icon: Heart,     color: 'text-rose-500' },
-  { value: 'planning',  label: 'تخطيط',     icon: Target,    color: 'text-indigo-600' },
-  { value: 'spiritual', label: 'روحية',     icon: Moon,      color: 'text-emerald-600' },
-  { value: 'mood',      label: 'المزاج',    icon: SmilePlus, color: 'text-amber-500' },
+  { value: 'all',       label: 'الكل',      icon: Sparkles,   tone: 'brand' as Tone },
+  { value: 'finance',   label: 'مالية',     icon: TrendingUp, tone: 'positive' as Tone },
+  { value: 'health',    label: 'صحة',       icon: Heart,      tone: 'negative' as Tone },
+  { value: 'planning',  label: 'تخطيط',     icon: Target,     tone: 'brand' as Tone },
+  { value: 'spiritual', label: 'روحية',     icon: Moon,       tone: 'positive' as Tone },
+  { value: 'mood',      label: 'المزاج',    icon: SmilePlus,  tone: 'warning' as Tone },
 ] as const;
 
 const VISIBLE_KINDS = KINDS.filter(k => FINANCE_ENABLED || k.value !== 'finance');
 
 const kindConfig = (v: string) => KINDS.find(k => k.value === v) ?? KINDS[0];
-
-// ─── Confidence pill color ────────────────────────────────────────────────────
-const confColor = (c: number | null) => {
-  if (!c) return 'bg-muted text-muted-foreground';
-  if (c >= 0.85) return 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-300';
-  if (c >= 0.65) return 'bg-jood-gold-100 text-jood-gold-800 dark:bg-jood-gold-900/20 dark:text-jood-gold-300';
-  return 'bg-muted text-muted-foreground';
-};
 
 // ─── Props ────────────────────────────────────────────────────────────────────
 interface AIRecommendationsProps {
@@ -182,7 +176,7 @@ export const AIRecommendations: React.FC<AIRecommendationsProps> = ({ onNavigate
       <div className="flex items-start justify-between flex-wrap gap-3">
         <div>
           <div className="flex items-center gap-2 mb-1">
-            <Brain className="w-5 h-5 text-jood-gold-500" />
+            <Brain className="w-5 h-5 text-teal-600 dark:text-teal-300" />
             <h2 className="text-xl font-bold font-arabic">{t('rec.title')}</h2>
           </div>
           <p className="text-xs text-muted-foreground font-arabic">
@@ -199,7 +193,7 @@ export const AIRecommendations: React.FC<AIRecommendationsProps> = ({ onNavigate
           </Button>
           <Button
             onClick={() => generate()} disabled={generating} size="sm"
-            className="bg-gradient-to-r from-jood-teal-900 to-jood-teal-700 text-white gap-1.5 font-arabic"
+            className="gap-1.5 font-arabic"
           >
             {generating
               ? <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -212,7 +206,7 @@ export const AIRecommendations: React.FC<AIRecommendationsProps> = ({ onNavigate
 
       {/* ── Filter tabs ─────────────────────────────────────────────────────── */}
       <Tabs value={filter} onValueChange={setFilter}>
-        <TabsList className="bg-card/60 border border-border/40 p-1 gap-0.5 h-auto">
+        <TabsList className="p-1 gap-0.5 h-auto flex-wrap">
           {VISIBLE_KINDS.map(k => {
             const Icon = k.icon;
             const n = counts[k.value as keyof typeof counts] ?? 0;
@@ -220,12 +214,12 @@ export const AIRecommendations: React.FC<AIRecommendationsProps> = ({ onNavigate
               <TabsTrigger
                 key={k.value}
                 value={k.value}
-                className="gap-1.5 px-3 py-1.5 rounded-lg text-xs font-arabic data-[state=active]:bg-jood-teal-900 data-[state=active]:text-white"
+                className="gap-1.5 px-3 py-1.5 rounded-lg text-xs font-arabic data-[state=active]:bg-teal-500/15 data-[state=active]:text-teal-700 dark:data-[state=active]:text-teal-200 data-[state=active]:shadow-[0_0_20px_-6px_rgb(45_212_191/0.6)]"
               >
                 <Icon className="w-3.5 h-3.5" />
                 {t('rec.cat.' + k.value)}
                 {n > 0 && (
-                  <Badge variant="secondary" className="h-4 px-1 text-[9px] ml-0.5">
+                  <Badge variant="secondary" className="h-4 px-1 text-[9px] ms-0.5">
                     {n}
                   </Badge>
                 )}
@@ -255,108 +249,102 @@ export const AIRecommendations: React.FC<AIRecommendationsProps> = ({ onNavigate
             <Sparkles className="w-10 h-10 mx-auto mb-3 text-muted-foreground/40" />
             <p className="text-sm font-arabic text-muted-foreground mb-3">{t('rec.empty')}</p>
             <Button onClick={() => generate()} size="sm" variant="outline" className="font-arabic">
-              <RefreshCcw className="w-3.5 h-3.5 ml-1" /> {t('rec.empty.btn')}
+              <RefreshCcw className="w-3.5 h-3.5 me-1" /> {t('rec.empty.btn')}
             </Button>
           </CardContent>
         </Card>
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+        <Stagger className="mx-auto w-full max-w-2xl space-y-5">
           <AnimatePresence>
-            {filtered.map((r, i) => {
+            {filtered.map((r) => {
               const K = kindConfig(r.kind);
               const Icon = K.icon;
+              const tone = TONE[K.tone];
               const dismissed = !!r.dismissed_at;
               const acted = !!r.acted_at;
+              const conf = r.confidence != null ? Math.round(r.confidence * 100) : null;
 
               return (
                 <motion.div
                   key={r.id}
                   layout
-                  initial={{ opacity: 0, y: 12 }}
-                  animate={{ opacity: dismissed ? 0.5 : 1, y: 0 }}
-                  exit={{ opacity: 0, scale: 0.95 }}
-                  transition={{ duration: 0.3, delay: i * 0.04, ease: [0.22, 1, 0.36, 1] }}
+                  variants={staggerItem}
+                  exit={{ opacity: 0, scale: 0.96 }}
+                  className={cn('space-y-2', dismissed && 'opacity-50')}
                 >
-                  <Card className={cn(
-                    'h-full transition-shadow hover:shadow-elegant',
-                    acted && 'ring-2 ring-emerald-500/40',
-                    dismissed && 'opacity-60',
-                  )}>
-                    <CardContent className="p-4">
-                      <div className="flex items-start justify-between gap-2 mb-2">
-                        <div className="flex items-center gap-2 flex-wrap">
-                          <div className={cn(
-                            'w-8 h-8 rounded-lg flex items-center justify-center',
-                            'bg-gradient-to-br from-muted/60 to-muted/20',
-                          )}>
-                            <Icon className={cn('w-4 h-4', K.color)} />
-                          </div>
-                          <Badge variant="outline" className="font-arabic text-[10px]">
+                  {/* Jood's message: avatar + bubble with a small tail on the avatar side */}
+                  <div className="flex items-end gap-2.5">
+                    <span className="mb-1 h-9 w-9 shrink-0 overflow-hidden rounded-full border border-foreground/10 bg-foreground/5 shadow-[0_0_18px_-4px_rgb(45_212_191/0.6)]">
+                      <JoodOrb mode="idle" size={36} withRings={false} />
+                    </span>
+                    <motion.div
+                      whileHover={{ y: -3 }}
+                      transition={{ type: 'spring', stiffness: 320, damping: 24 }}
+                      className={cn(
+                        'glass-card glass-card-hover relative max-w-[88%] rounded-es-md p-4',
+                        acted && 'glow-emerald',
+                      )}
+                    >
+                      <div className="mb-2 flex items-center justify-between gap-3">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className={cn('inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-medium font-arabic', tone.bg, tone.border, tone.text)}>
+                            <Icon className="h-3 w-3" />
                             {t(('rec.cat.' + K.value) as string)}
-                          </Badge>
-                          {r.confidence != null && (
-                            <span className={cn(
-                              'text-[10px] px-1.5 py-0.5 rounded font-mono',
-                              confColor(r.confidence),
-                            )}>
-                              {Math.round(r.confidence * 100)}%
+                          </span>
+                          {conf != null && (
+                            <span className={cn('rounded-full px-2 py-0.5 text-[10px] font-semibold tabular',
+                              conf >= 85 ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
+                                : conf >= 65 ? 'bg-amber-500/10 text-amber-700 dark:text-amber-300'
+                                : 'bg-foreground/5 text-muted-foreground')}>
+                              {conf}%
                             </span>
-                          )}
-                          {acted && (
-                            <Badge className="bg-emerald-600 text-white text-[10px] font-arabic gap-0.5">
-                              <Check className="w-2.5 h-2.5" /> {t('rec.acted')}
-                            </Badge>
                           )}
                         </div>
                         {!dismissed && (
-                          <Button
-                            variant="ghost" size="sm"
+                          <button
                             onClick={() => dismiss(r.id)}
-                            className="h-7 w-7 p-0 text-muted-foreground hover:text-destructive flex-shrink-0"
+                            aria-label={t('home.tips.dismiss')}
+                            className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-rose-500/10 hover:text-rose-500"
                           >
-                            <X className="w-3.5 h-3.5" />
-                          </Button>
+                            <X className="h-3.5 w-3.5" />
+                          </button>
                         )}
                       </div>
+                      <h3 className="mb-1 text-sm font-bold font-arabic text-foreground">{r.title}</h3>
+                      {r.body && <p className="text-[13px] leading-relaxed text-foreground/75 font-arabic">{r.body}</p>}
+                    </motion.div>
+                  </div>
 
-                      <h3 className="font-bold text-sm font-arabic text-foreground mb-1">
-                        {r.title}
-                      </h3>
-                      {r.body && (
-                        <p className="text-xs text-muted-foreground font-arabic leading-relaxed mb-3 line-clamp-3">
-                          {r.body}
-                        </p>
+                  {/* Reply chips sit under the bubble, like suggested replies */}
+                  {(r.cta_label || dismissed) && !acted && (
+                    <div className="flex flex-wrap items-center gap-2 ps-12">
+                      {r.cta_label && (
+                        <Button onClick={() => act(r)} size="sm" className="h-8 gap-1 rounded-full px-4 text-xs font-arabic">
+                          {r.cta_label}
+                          <ChevronRight className="h-3 w-3 rtl:rotate-180" />
+                        </Button>
                       )}
+                      {dismissed && (
+                        <Button variant="ghost" size="sm" onClick={() => restore(r.id)} className="h-8 rounded-full text-[11px] font-arabic text-teal-700 dark:text-teal-300">
+                          {t('rec.restore')}
+                        </Button>
+                      )}
+                    </div>
+                  )}
 
-                      <div className="flex items-center justify-between gap-2">
-                        {r.cta_label ? (
-                          <Button
-                            onClick={() => act(r)}
-                            size="sm"
-                            disabled={acted}
-                            className="flex-1 h-8 text-xs font-arabic bg-jood-teal-900 hover:bg-jood-teal-700 text-white gap-1"
-                          >
-                            {r.cta_label}
-                            <ChevronRight className="w-3 h-3 rotate-180" />
-                          </Button>
-                        ) : <div />}
-                        {dismissed && (
-                          <Button
-                            variant="ghost" size="sm"
-                            onClick={() => restore(r.id)}
-                            className="h-8 text-[11px] font-arabic text-jood-teal-700"
-                          >
-                            {t('rec.restore')}
-                          </Button>
-                        )}
-                      </div>
-                    </CardContent>
-                  </Card>
+                  {/* The user's "reply" once they acted on it */}
+                  {acted && (
+                    <div className="flex justify-end">
+                      <span className="inline-flex items-center gap-1.5 rounded-2xl rounded-ee-md border border-emerald-500/30 bg-emerald-500/10 px-3.5 py-2 text-xs font-medium text-emerald-700 dark:text-emerald-300 font-arabic shadow-[0_0_20px_-6px_rgb(16_185_129/0.6)]">
+                        <Check className="h-3.5 w-3.5" /> {t('rec.acted')}
+                      </span>
+                    </div>
+                  )}
                 </motion.div>
               );
             })}
           </AnimatePresence>
-        </div>
+        </Stagger>
       )}
     </div>
   );
