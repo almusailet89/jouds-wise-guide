@@ -59,6 +59,8 @@ export function useGeminiLive(): MajlisEngine {
   const userBufRef = useRef('');
   const replyBufRef = useRef('');
   const replyDoneRef = useRef(true);
+  const heardRef = useRef('');                                    // what the user said this turn
+  const historyRef = useRef<Promise<string | null> | null>(null); // this call's chat session
   const connectRef = useRef<(resume: boolean) => Promise<void>>();
 
   // ── Usage reporting ────────────────────────────────────────────────────────
@@ -80,9 +82,35 @@ export function useGeminiLive(): MajlisEngine {
     }
   }, []);
 
+  // ── Shared memory: a call is saved as a chat conversation ──────────────────
+  const saveTurn = useCallback(() => {
+    const userId = authSession?.user?.id;
+    const said = heardRef.current.trim();
+    const answer = replyBufRef.current.trim();
+    heardRef.current = '';
+    if (!userId || !said) return;
+    // chat tables are not in the generated types yet.
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const db = supabase as any;
+    historyRef.current ??= db.from('chat_sessions')
+      .insert({ user_id: userId, title: lang === 'ar' ? 'جلسة المجلس' : 'Majlis call' })
+      .select('id').single()
+      .then(({ data }: { data: { id: string } | null }) => data?.id ?? null);
+    const at = Date.now();
+    void historyRef.current!.then(async sessionId => {
+      if (!sessionId) return;
+      const rows = [{ role: 'user', content: said }, ...(answer ? [{ role: 'assistant', content: answer }] : [])]
+        .map((r, i) => ({ ...r, session_id: sessionId, user_id: userId, created_at: new Date(at + i).toISOString() }));
+      const { error } = await db.from('chat_messages').insert(rows);
+      if (error) console.warn('[Majlis Live] could not save the turn', error.message);
+    });
+  }, [authSession, lang]);
+
   // ── Teardown ───────────────────────────────────────────────────────────────
   const teardown = useCallback(async (nextIssue: CallIssue | null = null) => {
     endingRef.current = true;
+    saveTurn();
+    historyRef.current = null;
     if (meterRef.current) { clearInterval(meterRef.current); meterRef.current = null; }
     await flushUsage();
     lastFlushRef.current = 0;
@@ -101,7 +129,7 @@ export function useGeminiLive(): MajlisEngine {
     setTranscript('');
     setMode('idle');
     if (nextIssue) setIssue(nextIssue);
-  }, [flushUsage]);
+  }, [flushUsage, saveTurn]);
 
   // ── Tool calls ─────────────────────────────────────────────────────────────
   const runTools = useCallback(async (calls: NonNullable<LiveServerMessage['toolCall']>['functionCalls']) => {
@@ -170,6 +198,7 @@ export function useGeminiLive(): MajlisEngine {
 
     if (content.inputTranscription?.text) {
       userBufRef.current += content.inputTranscription.text;
+      heardRef.current += content.inputTranscription.text;
       setTranscript(userBufRef.current.trim());
     }
 
@@ -190,10 +219,12 @@ export function useGeminiLive(): MajlisEngine {
     }
 
     if (content.turnComplete) {
+      // Without a new reply the buffer still holds the previous one; don't save it twice.
+      if (!replyDoneRef.current) saveTurn();
       replyDoneRef.current = true;
       if (!playerRef.current?.playing) setMode('listening');
     }
-  }, [flushUsage, lang, runTools]);
+  }, [flushUsage, lang, runTools, saveTurn]);
 
   // ── Connect (fresh or resumed) ─────────────────────────────────────────────
   const connect = useCallback(async (resume: boolean) => {
@@ -244,6 +275,7 @@ export function useGeminiLive(): MajlisEngine {
     callStartRef.current = 0;
     userBufRef.current = '';
     replyBufRef.current = '';
+    heardRef.current = '';
     replyDoneRef.current = true;
 
     const preflight = await checkMicAvailability();

@@ -23,6 +23,8 @@ import {
 } from 'lucide-react';
 import { useFeatureFlags } from '@/hooks/useFeatureFlags';
 import { cn } from '@/lib/utils';
+import { ApiKeysTab } from '@/components/Admin/ApiKeysTab';
+import { KeyRound } from 'lucide-react';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 interface SystemStats {
@@ -60,6 +62,7 @@ const NAV = [
   { key: 'features',  label: 'Features',     icon: ToggleLeft },
   { key: 'packages',  label: 'Packages',     icon: Package },
   { key: 'discounts', label: 'Discounts',    icon: Tag },
+  { key: 'keys',      label: 'API Keys',     icon: KeyRound },
   { key: 'api',       label: 'API Usage',    icon: Zap },
   { key: 'costs',     label: 'Cost Model',   icon: PieChart },
   { key: 'payments',  label: 'Payments',     icon: CreditCard },
@@ -1250,6 +1253,7 @@ const Admin = () => {
           {activeTab === 'features'  && <FeaturesTab />}
           {activeTab === 'packages'  && <PackagesTab intervals={intervals} setIntervals={setIntervals} />}
           {activeTab === 'discounts' && <DiscountsTab />}
+          {activeTab === 'keys'      && <ApiKeysTab />}
           {activeTab === 'api'       && <ApiUsageTab />}
           {activeTab === 'costs'     && <CostModelTab stats={stats} />}
           {activeTab === 'payments'  && <PaymentsTab />}

@@ -79,3 +79,6 @@ verify_jwt = true
 
 [functions.analyze-patterns]
 verify_jwt = true
+
+[functions.admin-keys]
+verify_jwt = true

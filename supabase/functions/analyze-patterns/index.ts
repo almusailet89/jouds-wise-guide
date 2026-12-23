@@ -1,6 +1,7 @@
 import "https://deno.land/x/xhr@0.1.0/mod.ts";
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.57.2";
+import { getProviderKey } from "../_shared/provider-keys.ts";
 import { corsHeadersFor } from "../_shared/cors.ts";
 
 const MIN_SESSIONS        = 20;  // don't run until user has this many sessions
@@ -52,8 +53,9 @@ serve(async (req) => {
       serviceRoleKey,
     );
 
-    const openAIApiKey = Deno.env.get('OPENAI_API_KEY');
+    const openAIApiKey = await getProviderKey(supabase, 'openai');
     if (!openAIApiKey) throw new Error('OPENAI_API_KEY not set');
+
 
     // ── Gate 1: session count ────────────────────────────────────────────────
     const { count: sessionCount } = await supabase

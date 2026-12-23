@@ -34,6 +34,8 @@ const MEMORY_CATEGORIES = [
 ];
 
 // ─── Function tool definitions ────────────────────────────────────────────────
+const isFinanceTool = (name: string) => FINANCE_TOOL_NAMES.has(name) || /goal|portfolio|wallet|financ/.test(name);
+
 const functionTools = [
   { type: "function", function: { name: "add_task", description: "Add a task/reminder/to-do/follow-up/deadline. Trigger: 'أضيفي مهمة', 'ذكّريني', 'سوّي لي تاسك', 'ضيفي', 'حطّي في قائمتي', 'متابعة مع', 'لازم أسوي', 'لا تنسيني', 'ديدلاين', 'remind me to', 'add to my list', 'follow up with', 'set a deadline', 'I need to', 'don't let me forget', 'todo', 'schedule a reminder', 'put on my plate', 'add action item'. Also for recurring reminders: 'ذكّريني كل شهر', 'remind me every month' → add task with note about recurrence.", parameters: { type: "object", properties: { title: { type: "string" }, due_date: { type: "string", description: "ISO date YYYY-MM-DD. ALWAYS set this — default to TODAY_ISO if no date mentioned. Use TODAY_ISO from system context as base; year is ALWAYS TODAY_ISO's year unless user explicitly says otherwise. 'بكرة/tomorrow' = TODAY+1, 'نهاية الأسبوع' = next Fri/Sat, 'الأسبوع الجاي' = same weekday next week. Never schedule more than 3 months ahead unless user specifically requests it." }, priority: { type: "string", enum: ["low","medium","high"] }, notes: { type: "string" } }, required: ["title", "due_date"] } } },
   { type: "function", function: { name: "add_habit", description: "Add a recurring habit/routine/daily practice. Trigger: 'عوّدني', 'أبي أتعود', 'حطّي عادة', 'أبي روتين', 'سوّي لي جدول يومي', 'أبي ألتزم بـ', 'track my habit', 'daily routine', 'I want to start doing', 'build a habit', 'track my workout/reading/water/prayer'. For specific weekdays (e.g. 'من الأحد إلى الأربعاء' = Sun-Wed), set frequency='weekly' and provide target_days array (0=Sun, 1=Mon, 2=Tue, 3=Wed, 4=Thu, 5=Fri, 6=Sat).", parameters: { type: "object", properties: { name: { type: "string" }, frequency: { type: "string", enum: ["daily","weekly"] }, target_days: { type: "array", items: { type: "integer", minimum: 0, maximum: 6 }, description: "Weekday indices when frequency=weekly. 0=Sunday … 6=Saturday." }, time_of_day: { type: "string", description: "Optional time HH:MM (24h)" }, icon: { type: "string" } }, required: ["name"] } } },
@@ -939,6 +941,10 @@ function buildPreview(name: string, args: any, voiceMode: boolean): string {
   return voiceMode ? `${preview}. نمشي فيها؟` : `حاب أسجّل لك: **${preview}**\n\nنمشي؟ قول **تمام** أو **لا**.`;
 }
 
+import { getProviderKey } from "../_shared/provider-keys.ts";
+import { recentHistory } from "../_shared/recent-history.ts";
+import { FINANCE_ENABLED, FINANCE_TOOL_NAMES } from "../_shared/finance-scope.ts";
+
 serve(async (req) => {
   const corsHeaders = corsHeadersFor(req);
   if (req.method === 'OPTIONS') return new Response(null, { headers: corsHeaders });
@@ -957,15 +963,15 @@ serve(async (req) => {
       );
     }
 
-    stage = 'env_check';
-    const openAIApiKey = Deno.env.get('OPENAI_API_KEY');
-    if (!openAIApiKey) throw new Error('OpenAI API key not configured');
-
     const supabaseClient = createClient(
       Deno.env.get("SUPABASE_URL") ?? "",
       Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "",
       { auth: { persistSession: false } }
     );
+
+    stage = 'env_check';
+    const openAIApiKey = await getProviderKey(supabaseClient, 'openai');
+    if (!openAIApiKey) throw new Error('OpenAI API key not configured');
 
     // Auth — require valid user; reject unauthenticated calls
     stage = 'auth';
@@ -1202,6 +1208,9 @@ serve(async (req) => {
       ? context.slice(-contextWindow).filter((m: any) => m && m.role && m.content).map((m: any) => ({ role: m.role, content: String(m.content).slice(0, voice_mode ? 600 : 2000) }))
       : [];
 
+    // One memory: what was recently said in other chats or in Majlis.
+    if (userId) knownFacts += await recentHistory(supabaseClient, userId, [String(message), ...trimmedContext.map((m: any) => m.content)]);
+
     // System prompt
     stage = 'build_prompt';
     const _now = new Date();
@@ -1411,7 +1420,8 @@ ${modeRules}
         : responseMode === 'finance' || responseMode === 'planning' ? 1500
         : 1200,
       temperature: 0.7,
-      tools: functionTools,
+      // Finance is parked for the release: the model is not offered those tools.
+      tools: FINANCE_ENABLED ? functionTools : functionTools.filter((t: any) => !isFinanceTool(t.function.name)),
       tool_choice: shouldCommit ? 'required' : 'auto',
       parallel_tool_calls: true,
     };
