@@ -25,15 +25,23 @@ import { useFeatureFlags } from '@/hooks/useFeatureFlags';
 import { cn } from '@/lib/utils';
 import { GlassCard, AnimatedNumber } from '@/components/ui/glass';
 import { ApiKeysTab } from '@/components/Admin/ApiKeysTab';
-import { KeyRound } from 'lucide-react';
+import { KeyRound, Menu } from 'lucide-react';
+import { DirectionProvider } from '@radix-ui/react-direction';
+import { Sheet, SheetContent, SheetDescription, SheetTitle, SheetTrigger } from '@/components/ui/sheet';
+import { revenueNotes } from '@/lib/adminRevenue';
 import { healthLabel, type CheckState } from '@/lib/providerStatus';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 interface SystemStats {
-  total_users: number; active_subscriptions: number;
-  total_conversations: number; storage_usage: string;
+  total_users?: number; total_conversations?: number;
   new_users_7d?: number; active_users_7d?: number;
-  messages_7d?: number; voice_events_30d?: number; mrr_sar?: number;
+  messages_7d?: number; voice_sessions_month?: number;
+  /** undefined while loading, null when Stripe could not be read */
+  revenue?: Revenue | null;
+}
+interface Revenue {
+  active: number; trialing: number; past_due: number;
+  mrr_sar: number; other_currency: number; test_mode: boolean;
 }
 interface UserData {
   id: string; email: string | null; created_at: string;
@@ -113,9 +121,12 @@ const TONE_CLASS = {
   idle: 'bg-white/10 text-white/60 border-white/15',
 };
 
-const OverviewTab = ({ stats, health, healthError, onRefresh }: {
-  stats: SystemStats; health: Health | null; healthError: boolean; onRefresh: () => void;
-}) => (
+const OverviewTab = ({ stats, openTickets, health, healthError, onRefresh }: {
+  stats: SystemStats; openTickets: number | null; health: Health | null; healthError: boolean; onRefresh: () => void;
+}) => {
+  const { revenue } = stats;
+  const notes = revenueNotes(revenue);
+  return (
   <div className="space-y-6">
     <div className="flex items-center justify-between">
       <h2 className="text-white text-xl font-bold">Platform Overview</h2>
@@ -124,17 +135,17 @@ const OverviewTab = ({ stats, health, healthError, onRefresh }: {
       </Button>
     </div>
     <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-      <StatCard label="Total Users" value={stats.total_users} />
-      <StatCard label="Active Subscriptions" value={stats.active_subscriptions} />
-      <StatCard label="AI Conversations" value={stats.total_conversations} />
-      <StatCard label="DB Storage" value={stats.storage_usage} />
+      <StatCard label="Total Users" value={stats.total_users ?? '—'} />
+      <StatCard label="Active Subscriptions" value={revenue?.active ?? '—'} sub={notes.subscriptions} />
+      <StatCard label="AI Conversations" value={stats.total_conversations ?? '—'} />
+      <StatCard label="Open Support Tickets" value={openTickets ?? '—'} />
     </div>
     <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
       <StatCard label="New Users (7d)" value={stats.new_users_7d ?? '—'} />
       <StatCard label="Active Users (7d)" value={stats.active_users_7d ?? '—'} />
       <StatCard label="Messages (7d)" value={stats.messages_7d ?? '—'} />
-      <StatCard label="Voice Sessions (30d)" value={stats.voice_events_30d ?? '—'} />
-      <StatCard label="MRR (SAR)" value={stats.mrr_sar ? `﷼ ${stats.mrr_sar.toLocaleString()}` : '—'} gold />
+      <StatCard label="Voice Sessions (this month)" value={stats.voice_sessions_month ?? '—'} />
+      <StatCard label="MRR (SAR)" value={revenue ? `SAR ${revenue.mrr_sar.toLocaleString()}` : '—'} sub={notes.mrr} gold />
     </div>
     <Card className="border-white/10 bg-white/5">
       <CardHeader><CardTitle className="text-white text-sm">System Health</CardTitle></CardHeader>
@@ -156,7 +167,8 @@ const OverviewTab = ({ stats, health, healthError, onRefresh }: {
       </CardContent>
     </Card>
   </div>
-);
+  );
+};
 
 // ─── Users tab ────────────────────────────────────────────────────────────────
 const UsersTab = ({ users, loading, failed, ownId, savingId, onAssignRole }: {
@@ -177,7 +189,7 @@ const UsersTab = ({ users, loading, failed, ownId, savingId, onAssignRole }: {
             className="pl-9 bg-white/5 border-white/15 text-white placeholder-white/30" />
         </div>
       </div>
-      <ScrollArea dir="ltr" className="h-[520px]">
+      <ScrollArea className="h-[calc(100dvh-13rem)] md:h-[520px]">
         <div className="space-y-2 pr-2">
           {loading && users.length === 0 ? (
             <p className="text-white/50 text-center py-12">Loading…</p>
@@ -186,16 +198,16 @@ const UsersTab = ({ users, loading, failed, ownId, savingId, onAssignRole }: {
           ) : filtered.length === 0 ? (
             <p className="text-white/50 text-center py-12">No users found</p>
           ) : filtered.map(u => (
-            <div key={u.id} className="flex items-center justify-between bg-white/5 rounded-lg px-4 py-3 border border-white/8">
-              <div>
+            <div key={u.id} className="flex items-center justify-between gap-3 bg-white/5 rounded-lg px-4 py-3 border border-white/8">
+              <div className="min-w-0">
                 <p className="text-white font-medium text-sm">{u.display_name || '—'}</p>
-                <p className="text-white/50 text-xs">{u.email ?? 'No email'}</p>
+                <p className="text-white/50 text-xs break-all">{u.email ?? 'No email'}</p>
                 <p className="text-white/30 text-xs">Joined {new Date(u.created_at).toLocaleDateString()}</p>
               </div>
-              <div className="flex items-center gap-3">
+              <div className="flex flex-shrink-0 items-center gap-3">
                 {u.id === ownId && <span className="text-white/40 text-xs">You</span>}
-                <Select dir="ltr" value={u.role} disabled={u.id === ownId || savingId !== null} onValueChange={role => onAssignRole(u.id, role)}>
-                  <SelectTrigger aria-label={`Role for ${u.email ?? u.display_name ?? 'user'}`} className="w-28 h-7 bg-white/5 border-white/15 text-white text-xs">
+                <Select value={u.role} disabled={u.id === ownId || savingId !== null} onValueChange={role => onAssignRole(u.id, role)}>
+                  <SelectTrigger aria-label={`Role for ${u.email ?? u.display_name ?? 'user'}`} className="w-28 h-11 md:h-7 bg-white/5 border-white/15 text-white text-xs">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
@@ -214,7 +226,7 @@ const UsersTab = ({ users, loading, failed, ownId, savingId, onAssignRole }: {
 };
 
 // ─── Support tab ──────────────────────────────────────────────────────────────
-const SupportTab = () => {
+const SupportTab = ({ onTicketsChanged }: { onTicketsChanged: () => void }) => {
   const [tickets, setTickets] = useState<DbTicket[]>([]);
   const [selected, setSelected] = useState<DbTicket | null>(null);
   const [msgs, setMsgs] = useState<DbMessage[]>([]);
@@ -273,6 +285,7 @@ const SupportTab = () => {
     // mark ticket in_progress if it was open
     if (selected.status === 'open') {
       await supabase.from('support_tickets').update({ status: 'in_progress' }).eq('id', selected.id);
+      onTicketsChanged();
       setTickets(prev => prev.map(t => t.id === selected.id ? { ...t, status: 'in_progress' } : t));
       setSelected(s => s ? { ...s, status: 'in_progress' } : s);
     }
@@ -283,7 +296,9 @@ const SupportTab = () => {
   };
 
   const updateStatus = async (ticketId: string, status: DbTicket['status']) => {
-    await supabase.from('support_tickets').update({ status }).eq('id', ticketId);
+    const { error } = await supabase.from('support_tickets').update({ status }).eq('id', ticketId);
+    if (error) { toast.error('The ticket status was not changed. Please try again.'); return; }
+    onTicketsChanged();
     setTickets(prev => prev.map(t => t.id === ticketId ? { ...t, status: status as DbTicket['status'] } : t));
     if (selected?.id === ticketId) setSelected(s => s ? { ...s, status: status as DbTicket['status'] } : s);
   };
@@ -293,9 +308,9 @@ const SupportTab = () => {
     s === 'in_progress' ? 'bg-amber-500/20 text-amber-300' : 'bg-emerald-500/20 text-emerald-300';
 
   return (
-    <div className="flex gap-4 h-[580px]">
+    <div className="flex gap-4 h-[calc(100dvh-7rem)] md:h-[580px]">
       {/* Ticket list */}
-      <div className="w-72 flex-shrink-0 flex flex-col gap-2 overflow-y-auto pr-1">
+      <div className={cn('w-full md:w-72 md:flex-shrink-0 flex-col gap-2 overflow-y-auto md:pr-1', selected ? 'hidden md:flex' : 'flex')}>
         <p className="text-white/50 text-xs mb-1">
           {tickets.filter(t => t.status !== 'resolved').length} open · {tickets.length} total
         </p>
@@ -323,15 +338,19 @@ const SupportTab = () => {
       </div>
 
       {/* Conversation panel */}
-      <div className="flex-1 flex flex-col bg-white/5 border border-white/10 rounded-xl overflow-hidden">
+      <div className={cn('flex-1 min-w-0 flex-col bg-white/5 border border-white/10 rounded-xl overflow-hidden', selected ? 'flex' : 'hidden md:flex')}>
         {!selected ? (
           <div className="flex-1 flex items-center justify-center text-white/30 text-sm">
             Select a ticket to view conversation
           </div>
         ) : (
           <>
-            <div className="px-4 py-3 border-b border-white/10 flex items-center justify-between">
-              <div>
+            <div className="px-4 py-3 border-b border-white/10 flex items-center justify-between gap-2">
+              <Button size="icon" variant="ghost" aria-label="Back to tickets" className="md:hidden h-11 w-11 -ml-2 flex-shrink-0 text-white/70"
+                onClick={() => setSelected(null)}>
+                <ArrowLeft className="w-4 h-4" />
+              </Button>
+              <div className="min-w-0 flex-1">
                 <p className="text-white font-semibold text-sm">{selected.user_name}</p>
                 <p className="text-white/40 text-xs">{selected.subject}</p>
               </div>
@@ -340,7 +359,7 @@ const SupportTab = () => {
                   updateStatus(selected.id, v);
                 }
               }}>
-                <SelectTrigger className="w-32 h-7 bg-white/5 border-white/15 text-white text-xs">
+                <SelectTrigger aria-label="Ticket status" className="w-32 h-11 md:h-7 bg-white/5 border-white/15 text-white text-xs">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -388,8 +407,8 @@ const SupportTab = () => {
                 placeholder="Reply as admin…"
                 className="flex-1 bg-white/5 border-white/15 text-white placeholder-white/30 text-sm"
               />
-              <Button size="sm" onClick={sendReply} disabled={sending}
-                className="px-3">
+              <Button size="sm" onClick={sendReply} disabled={sending} aria-label="Send reply"
+                className="px-3 h-11 md:h-9">
                 <Send className="w-4 h-4" />
               </Button>
             </div>
@@ -465,8 +484,8 @@ const PackagesTab = ({ intervals, setIntervals }: {
         <CardHeader><CardTitle className="text-white text-sm">Billing Interval Discounts</CardTitle></CardHeader>
         <CardContent className="space-y-4">
           {intervals.map((iv, idx) => (
-            <div key={iv.key} className="flex items-center gap-4">
-              <div className="w-48 text-white/70 text-sm">{iv.label}</div>
+            <div key={iv.key} className="flex flex-wrap items-center gap-x-4 gap-y-2">
+              <div className="w-full md:w-48 text-white/70 text-sm">{iv.label}</div>
               <div className="flex-1">
                 <div className="flex items-center gap-3">
                   <Slider
@@ -550,7 +569,7 @@ const DiscountsTab = () => {
       <Card className="bg-white/5 border-white/10">
         <CardHeader><CardTitle className="text-white text-sm">Generate Discount Code</CardTitle></CardHeader>
         <CardContent>
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3 mb-4">
             <div>
               <Label className="text-white/60 text-xs mb-1 block">Code</Label>
               <div className="flex gap-1">
@@ -584,12 +603,12 @@ const DiscountsTab = () => {
               <Input value={form.max_uses} onChange={e => setForm(f => ({ ...f, max_uses: e.target.value }))}
                 placeholder="∞" className="bg-white/5 border-white/15 text-white text-sm" />
             </div>
-            <div className="col-span-2 md:col-span-2">
+            <div className="sm:col-span-2">
               <Label className="text-white/60 text-xs mb-1 block">Expires (blank = never)</Label>
               <Input type="date" value={form.expires_at} onChange={e => setForm(f => ({ ...f, expires_at: e.target.value }))}
                 className="bg-white/5 border-white/15 text-white text-sm" />
             </div>
-            <div className="col-span-2 flex items-end">
+            <div className="sm:col-span-2 flex items-end">
               <Button onClick={create} disabled={saving} className="w-full">
                 <Plus className="w-4 h-4 mr-1" /> {saving ? 'Creating…' : 'Create Code'}
               </Button>
@@ -606,7 +625,7 @@ const DiscountsTab = () => {
       ) : (
         <div className="space-y-2">
           {codes.map(c => (
-            <div key={c.id} className={cn('flex items-center justify-between px-4 py-3 rounded-lg border', c.active ? 'bg-white/5 border-white/10' : 'bg-white/2 border-white/5 opacity-50')}>
+            <div key={c.id} className={cn('flex flex-wrap items-center justify-between gap-3 px-4 py-3 rounded-lg border', c.active ? 'bg-white/5 border-white/10' : 'bg-white/2 border-white/5 opacity-50')}>
               <div className="flex items-center gap-3">
                 <code className="text-amber-300 font-bold font-mono text-sm bg-amber-500/10 px-2 py-0.5 rounded">{c.code}</code>
                 <span className="text-white/60 text-sm">
@@ -664,7 +683,7 @@ const ApiUsageTab = () => {
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-white/50 text-sm">This billing period · Updated hourly</p>
         <p className="text-amber-300 font-bold">Total cost: SAR 714 / mo</p>
       </div>
@@ -673,7 +692,7 @@ const ApiUsageTab = () => {
         return (
           <Card key={api.name} className="bg-white/5 border-white/10">
             <CardHeader className="pb-2">
-              <div className="flex items-center justify-between">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
                   <Icon className={cn('w-4 h-4', api.color)} />
                   <CardTitle className="text-white text-sm">{api.name}</CardTitle>
@@ -688,7 +707,7 @@ const ApiUsageTab = () => {
             <CardContent>
               <div className="space-y-2">
                 {api.metrics.map(m => (
-                  <div key={m.label} className="flex items-center justify-between py-1.5 border-b border-white/5 last:border-0">
+                  <div key={m.label} className="flex flex-wrap items-center justify-between gap-x-3 py-1.5 border-b border-white/5 last:border-0">
                     <span className="text-white/60 text-sm">{m.label}</span>
                     <div className="flex items-center gap-3">
                       <span className="text-white/40 text-xs">{m.value}</span>
@@ -710,7 +729,7 @@ const ApiUsageTab = () => {
 // ─── Cost Model tab ───────────────────────────────────────────────────────────
 const CostModelTab = ({ stats }: { stats: SystemStats }) => {
   const [costPct, setCostPct] = useState(30);
-  const mrr = stats.mrr_sar && stats.mrr_sar > 0 ? stats.mrr_sar : 0;
+  const mrr = stats.revenue?.mrr_sar ?? 0;
   const mrrDisplay = mrr > 0 ? mrr : null;
   const costBudget = Math.round(mrr * costPct / 100);
   const netRevenue = mrr - costBudget;
@@ -743,7 +762,7 @@ const CostModelTab = ({ stats }: { stats: SystemStats }) => {
             </div>
           </div>
 
-          <div className="grid grid-cols-3 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div className="bg-white/5 rounded-lg p-3 text-center">
               <p className="text-white/40 text-xs">MRR</p>
               <p className="text-white font-bold">{mrrDisplay ? `SAR ${mrrDisplay.toLocaleString()}` : '—'}</p>
@@ -795,8 +814,8 @@ const FeaturesTab = () => {
           {loading ? (
             <p className="text-white/30 text-sm text-center py-8">Loading…</p>
           ) : rows.map(f => (
-            <div key={f.key} className="flex items-center justify-between py-2 border-b border-white/5 last:border-0">
-              <div className="flex items-center gap-3">
+            <div key={f.key} className="flex items-center justify-between gap-3 py-2 border-b border-white/5 last:border-0">
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 min-w-0">
                 <span className="text-white/70 text-sm">{f.label || f.key}</span>
                 <Badge variant="outline" className="text-[10px] text-white/30 border-white/15">{f.key}</Badge>
               </div>
@@ -826,7 +845,7 @@ const PaymentsTab = () => {
         <CardHeader><CardTitle className="text-white text-sm">Payment Methods</CardTitle></CardHeader>
         <CardContent className="space-y-3">
           {methods.map(m => (
-            <div key={m.key} className="flex items-center justify-between py-2 border-b border-white/5 last:border-0">
+            <div key={m.key} className="flex items-center justify-between gap-3 py-2 border-b border-white/5 last:border-0">
               <div className="flex items-center gap-3">
                 <span className="text-lg">{m.icon}</span>
                 <span className="text-white/70 text-sm">{m.label}</span>
@@ -849,11 +868,11 @@ const PaymentsTab = () => {
             { label: 'Trial period', value: '7 days', ok: true },
             { label: 'Currency', value: 'SAR (Saudi Riyal)', ok: true },
           ].map(({ label, value, ok }) => (
-            <div key={label} className="flex justify-between items-center text-sm">
+            <div key={label} className="flex justify-between items-center gap-3 text-sm">
               <span className="text-white/50">{label}</span>
               <div className="flex items-center gap-1.5">
                 {ok && <CheckCircle2 className="w-3 h-3 text-emerald-400" />}
-                <span className="text-white/80">{value}</span>
+                <span className="text-white/80 break-words text-right">{value}</span>
               </div>
             </div>
           ))}
@@ -1106,12 +1125,12 @@ const LegalTab = () => {
         ))}
       </div>
       <Card className="bg-white/5 border-white/10">
-        <CardHeader className="flex-row items-center justify-between pb-2">
+        <CardHeader className="flex-row flex-wrap items-center justify-between gap-2 pb-2">
           <div>
             <CardTitle className="text-white text-sm">{doc === 'tos' ? 'Terms of Service' : 'Privacy Policy'}</CardTitle>
             <p className="text-white/30 text-xs mt-0.5">Live version: {versions[doc]}</p>
           </div>
-          <Button size="sm" className="h-7 text-xs"
+          <Button size="sm" className="h-11 md:h-7 text-xs"
             onClick={publish} disabled={saving || loading}>
             {saving ? 'Publishing…' : 'Publish New Version'}
           </Button>
@@ -1146,33 +1165,31 @@ const Admin = () => {
   const [savingId, setSavingId] = useState<string | null>(null);
   const [health, setHealth] = useState<Health | null>(null);
   const [healthError, setHealthError] = useState(false);
-  const [stats, setStats] = useState<SystemStats>({
-    total_users: 0, active_subscriptions: 0, total_conversations: 0, storage_usage: '—',
-  });
+  const [stats, setStats] = useState<SystemStats>({});
+  const [openTickets, setOpenTickets] = useState<number | null>(null);
+  const [menuOpen, setMenuOpen] = useState(false);
   const [intervals, setIntervals] = useState<BillingInterval[]>(DEFAULT_INTERVALS);
 
   const fetchStats = useCallback(async () => {
-    try {
-      const [{ count: userCount }, { count: convCount }] = await Promise.all([
-        supabase.from('profiles').select('*', { count: 'exact', head: true }),
-        supabase.from('ai_interactions').select('*', { count: 'exact', head: true }),
-      ]);
-      setStats(s => ({ ...s, total_users: userCount ?? 0, total_conversations: convCount ?? 0 }));
+    const [{ data }, { count }] = await Promise.all([
+      supabase.functions.invoke('admin-stats'),
+      supabase.from('ai_interactions').select('*', { count: 'exact', head: true }),
+    ]);
+    setStats({
+      total_users: data?.users?.total,
+      total_conversations: count ?? undefined,
+      new_users_7d: data?.users?.new_7d,
+      active_users_7d: data?.users?.active_7d,
+      messages_7d: data?.usage?.messages_7d,
+      voice_sessions_month: data?.usage?.voice_sessions_month,
+      revenue: data?.revenue ?? null,
+    });
+  }, []);
 
-      const { data: adminStats } = await supabase.functions.invoke('admin-stats');
-      if (adminStats?.users) {
-        setStats(s => ({
-          ...s,
-          total_users: adminStats.users.total ?? s.total_users,
-          new_users_7d: adminStats.users.new_7d,
-          active_users_7d: adminStats.users.active_7d,
-          messages_7d: adminStats.usage?.messages_7d,
-          voice_events_30d: adminStats.usage?.voice_events_30d,
-          active_subscriptions: adminStats.revenue?.active_subscriptions ?? s.active_subscriptions,
-          mrr_sar: adminStats.revenue?.mrr_sar,
-        }));
-      }
-    } catch { /* silent */ }
+  const fetchOpenTickets = useCallback(async () => {
+    const { count, error } = await supabase.from('support_tickets')
+      .select('id', { count: 'exact', head: true }).neq('status', 'resolved');
+    setOpenTickets(error ? null : count ?? 0);
   }, []);
 
   const fetchHealth = useCallback(async () => {
@@ -1193,8 +1210,8 @@ const Admin = () => {
 
   const admin = isAdmin();
   useEffect(() => {
-    if (user?.id && admin) { fetchStats(); fetchUsers(); fetchHealth(); }
-  }, [user?.id, admin, fetchStats, fetchUsers, fetchHealth]);
+    if (user?.id && admin) { fetchStats(); fetchUsers(); fetchHealth(); fetchOpenTickets(); }
+  }, [user?.id, admin, fetchStats, fetchUsers, fetchHealth, fetchOpenTickets]);
 
   const assignRole = async (userId: string, role: string) => {
     setSavingId(userId);
@@ -1221,68 +1238,88 @@ const Admin = () => {
 
   const activeNav = NAV.find(n => n.key === activeTab)!;
 
+  // Shared by the desktop sidebar and the phone menu.
+  const menu = (
+    <>
+      <div className="px-5 py-5 border-b border-white/8">
+        <button onClick={() => navigate('/dashboard')}
+          className="flex items-center gap-2 min-h-11 md:min-h-0 text-white/60 hover:text-white text-xs md:mb-3 transition-colors">
+          <ArrowLeft className="w-3.5 h-3.5" /> Back to app
+        </button>
+        <div className="flex items-center gap-2">
+          <Shield className="w-4 h-4 text-amber-400" />
+          <span className="text-white font-bold text-sm">JOOD Admin</span>
+        </div>
+        <p className="text-white/30 text-xs mt-0.5">Control Centre</p>
+      </div>
+
+      <nav aria-label="Admin sections" className="flex-1 px-3 py-4 space-y-0.5 overflow-y-auto">
+        {NAV.map(({ key, label, icon: Icon }) => (
+          <button key={key} onClick={() => { setActiveTab(key); setMenuOpen(false); }}
+            aria-current={activeTab === key ? 'page' : undefined}
+            className={cn(
+              'w-full flex items-center gap-3 px-3 py-3 md:py-2.5 rounded-lg text-sm transition-colors',
+              activeTab === key
+                ? 'bg-teal-400/10 text-teal-200 font-semibold border border-teal-400/25 shadow-[0_0_24px_-8px_rgb(45_212_191/0.7)]'
+                : 'text-white/50 hover:text-white hover:bg-white/5 border border-transparent',
+            )}
+          >
+            <Icon className="w-4 h-4 flex-shrink-0" />
+            {label}
+            {key === 'support' && !!openTickets && (
+              <span aria-label={`${openTickets} open`} className="ml-auto bg-red-500 text-white text-[10px] font-bold rounded-full min-w-4 h-4 px-1 flex items-center justify-center">
+                {openTickets > 99 ? '99+' : openTickets}
+              </span>
+            )}
+          </button>
+        ))}
+      </nav>
+
+      <div className="px-4 py-3 border-t border-white/8">
+        <p className="text-white/40 text-[10px]">Logged in as</p>
+        <p className="text-white/50 text-xs truncate">{user?.email}</p>
+      </div>
+    </>
+  );
+
   return (
+    <DirectionProvider dir="ltr">
     <div className="dark min-h-screen jood-ambient flex" dir="ltr">
 
-      {/* ── Sidebar ─────────────────────────────────────────────────────────── */}
-      <aside className="w-56 flex-shrink-0 glass border-y-0 border-l-0 flex flex-col">
-        {/* Brand */}
-        <div className="px-5 py-5 border-b border-white/8">
-          <button onClick={() => navigate('/dashboard')}
-            className="flex items-center gap-2 text-white/50 hover:text-white text-xs mb-3 transition-colors">
-            <ArrowLeft className="w-3.5 h-3.5" /> Back to app
-          </button>
-          <div className="flex items-center gap-2">
-            <Shield className="w-4 h-4 text-amber-400" />
-            <span className="text-white font-bold text-sm">JOOD Admin</span>
-          </div>
-          <p className="text-white/30 text-xs mt-0.5">Control Centre</p>
-        </div>
-
-        {/* Nav */}
-        <nav className="flex-1 px-3 py-4 space-y-0.5 overflow-y-auto">
-          {NAV.map(({ key, label, icon: Icon }) => (
-            <button key={key} onClick={() => setActiveTab(key)}
-              className={cn(
-                'w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm transition-colors',
-                activeTab === key
-                  ? 'bg-teal-400/10 text-teal-200 font-semibold border border-teal-400/25 shadow-[0_0_24px_-8px_rgb(45_212_191/0.7)]'
-                  : 'text-white/50 hover:text-white hover:bg-white/5 border border-transparent',
-              )}
-            >
-              <Icon className="w-4 h-4 flex-shrink-0" />
-              {label}
-              {key === 'support' && (
-                <span className="ml-auto bg-red-500 text-white text-[9px] font-bold rounded-full w-4 h-4 flex items-center justify-center">2</span>
-              )}
-            </button>
-          ))}
-        </nav>
-
-        <div className="px-4 py-3 border-t border-white/8">
-          <p className="text-white/20 text-[10px]">Logged in as</p>
-          <p className="text-white/50 text-xs truncate">{user?.email}</p>
-        </div>
-      </aside>
+      {/* ── Sidebar (tablet and up) ───────────────────────────────────────── */}
+      <aside className="hidden md:flex w-56 flex-shrink-0 glass border-y-0 border-l-0 flex-col">{menu}</aside>
 
       {/* ── Main content ─────────────────────────────────────────────────────── */}
-      <main className="flex-1 overflow-y-auto">
+      <main className="flex-1 min-w-0 overflow-y-auto">
         {/* Top bar */}
-        <div className="sticky top-0 z-10 bg-[#0f0e0b]/90 backdrop-blur-sm border-b border-white/8 px-8 py-4 flex items-center justify-between">
-          <div>
-            <h1 className="text-white font-bold text-lg">{activeNav.label}</h1>
-            <p className="text-white/30 text-xs">JOOD AI Control Centre</p>
+        <div className="sticky top-0 z-10 bg-[#0f0e0b]/90 backdrop-blur-sm border-b border-white/8 px-4 md:px-8 py-3 md:py-4 flex items-center gap-2">
+          <Sheet open={menuOpen} onOpenChange={setMenuOpen}>
+            <SheetTrigger asChild>
+              <Button size="icon" variant="ghost" aria-label="Open menu" className="relative md:hidden h-11 w-11 -ml-2 flex-shrink-0 text-white/80">
+                <Menu className="w-5 h-5" />
+                {!!openTickets && <span aria-hidden className="absolute top-2 right-2 h-2 w-2 rounded-full bg-red-500" />}
+              </Button>
+            </SheetTrigger>
+            <SheetContent side="left" dir="ltr" className="dark flex w-72 max-w-[85vw] flex-col gap-0 p-0">
+              <SheetTitle className="sr-only">Admin menu</SheetTitle>
+              <SheetDescription className="sr-only">Choose an admin section</SheetDescription>
+              {menu}
+            </SheetContent>
+          </Sheet>
+          <div className="min-w-0 flex-1">
+            <h1 className="text-white font-bold text-lg truncate">{activeNav.label}</h1>
+            <p className="text-white/30 text-xs truncate">JOOD AI Control Centre</p>
           </div>
-          <Badge className="bg-amber-500/15 text-amber-300 border-amber-400/20 text-xs">
+          <Badge className="bg-amber-500/15 text-amber-300 border-amber-400/20 text-xs flex-shrink-0">
             <Shield className="w-3 h-3 mr-1" /> Admin
           </Badge>
         </div>
 
         {/* Content */}
-        <div className="px-8 py-6">
-          {activeTab === 'overview'  && <OverviewTab stats={stats} health={health} healthError={healthError} onRefresh={() => { fetchStats(); fetchUsers(); fetchHealth(); }} />}
+        <div className="px-4 md:px-8 py-4 md:py-6">
+          {activeTab === 'overview'  && <OverviewTab stats={stats} openTickets={openTickets} health={health} healthError={healthError} onRefresh={() => { fetchStats(); fetchUsers(); fetchHealth(); fetchOpenTickets(); }} />}
           {activeTab === 'users'     && <UsersTab users={users} loading={userLoading} failed={usersFailed} ownId={user?.id} savingId={savingId} onAssignRole={assignRole} />}
-          {activeTab === 'support'   && <SupportTab />}
+          {activeTab === 'support'   && <SupportTab onTicketsChanged={fetchOpenTickets} />}
           {activeTab === 'features'  && <FeaturesTab />}
           {activeTab === 'packages'  && <PackagesTab intervals={intervals} setIntervals={setIntervals} />}
           {activeTab === 'discounts' && <DiscountsTab />}
@@ -1294,6 +1331,7 @@ const Admin = () => {
         </div>
       </main>
     </div>
+    </DirectionProvider>
   );
 };
 

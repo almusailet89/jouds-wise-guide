@@ -3,6 +3,7 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2.57.2";
 import { corsHeadersFor } from "../_shared/cors.ts";
 import { getProviderKey } from "../_shared/provider-keys.ts";
 import { checkElevenLabs, checkProvider, checkStripe, type CheckState } from "../_shared/provider-check.ts";
+import { fetchRevenue } from "../_shared/stripe-revenue.ts";
 
 // ═══════════════════════════════════════════════════════════════════════════════
 // admin-stats — aggregate metrics for the founder dashboard
@@ -119,17 +120,21 @@ serve(async (req) => {
 
     const [
       totalUsers, newUsers7d, messages30d, messages7d,
-      voiceEvents30d, tasksOpen, events30d, moods30d, activeSubs,
+      tasksOpen, events30d, moods30d, voiceRows, revenue,
     ] = await Promise.all([
       cnt(supabase.from("profiles").select("*", { count: "exact", head: true })),
       cnt(supabase.from("profiles").select("*", { count: "exact", head: true }).gte("created_at", d7)),
       cnt(supabase.from("chat_messages").select("*", { count: "exact", head: true }).gte("created_at", d30)),
       cnt(supabase.from("chat_messages").select("*", { count: "exact", head: true }).gte("created_at", d7)),
-      cnt(supabase.from("events").select("*", { count: "exact", head: true }).eq("source", "jood_voice").gte("created_at", d30)),
       cnt(supabase.from("tasks").select("*", { count: "exact", head: true }).eq("status", "pending")),
       cnt(supabase.from("events").select("*", { count: "exact", head: true }).gte("created_at", d30)),
       cnt(supabase.from("mood_logs").select("*", { count: "exact", head: true }).gte("created_at", d30)),
-      cnt(supabase.from("subscriptions_moyasar").select("*", { count: "exact", head: true }).eq("status", "active")),
+      supabase.from("voice_usage").select("sessions").eq("period_month", new Date().toISOString().slice(0, 7) + "-01").limit(10000),
+      // null tells the page Stripe could not be read, which is not the same as zero.
+      fetchRevenue(Deno.env.get("STRIPE_SECRET_KEY") ?? "").catch((err) => {
+        console.error("revenue lookup failed:", err instanceof Error ? err.message : err);
+        return null;
+      }),
     ]);
 
     // Distinct active users last 7d (from chat activity)
@@ -137,17 +142,13 @@ serve(async (req) => {
       .select("user_id").gte("created_at", d7).limit(5000);
     const activeUsers7d = new Set((activeRows ?? []).map((r: any) => r.user_id)).size;
 
-    // Revenue estimate — active subscriptions × Essential price (SAR)
-    const PRICE_SAR = 29;
-    const mrrSar = activeSubs * PRICE_SAR;
-
     return new Response(JSON.stringify({
       users:  { total: totalUsers, new_7d: newUsers7d, active_7d: activeUsers7d },
       usage:  { messages_30d: messages30d, messages_7d: messages7d,
-                voice_events_30d: voiceEvents30d, events_30d: events30d,
+                voice_sessions_month: (voiceRows.data ?? []).reduce((n: number, r: any) => n + r.sessions, 0),
+                events_30d: events30d,
                 moods_30d: moods30d, open_tasks: tasksOpen },
-      revenue:{ active_subscriptions: activeSubs, mrr_sar: mrrSar,
-                arr_sar: mrrSar * 12, note: "MRR estimated at Essential tier price" },
+      revenue,
       generated_at: new Date().toISOString(),
     }), { headers: { ...corsHeaders, "Content-Type": "application/json" } });
 

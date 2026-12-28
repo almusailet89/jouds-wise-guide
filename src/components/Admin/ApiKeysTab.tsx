@@ -70,13 +70,13 @@ export const ApiKeysTab = () => {
               {status === null ? (failed ? 'Unknown' : 'Checking…') : status[id] ? `Set, ends in ${status[id]!.last4}` : 'Not set'}
             </span>
           </div>
-          <div className="flex gap-2">
-            <Input
+          <div className="flex flex-wrap gap-2">
+            <Input className="w-full sm:w-auto sm:flex-1"
               type="password" autoComplete="off" aria-label={`${title} API key`} placeholder="Paste a new key"
               value={drafts[id]} onChange={e => setDrafts(d => ({ ...d, [id]: e.target.value }))}
             />
-            <Button disabled={!drafts[id].trim() || busy !== null} onClick={() => run(id, 'save')}>Save</Button>
-            <Button variant="outline" disabled={!status?.[id] || busy !== null} onClick={() => run(id, 'test')}>Test</Button>
+            <Button className="flex-1 sm:flex-none" disabled={!drafts[id].trim() || busy !== null} onClick={() => run(id, 'save')}>Save</Button>
+            <Button className="flex-1 sm:flex-none" variant="outline" disabled={!status?.[id] || busy !== null} onClick={() => run(id, 'test')}>Test</Button>
           </div>
         </div>
       ))}
