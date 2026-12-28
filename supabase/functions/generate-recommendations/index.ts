@@ -11,6 +11,31 @@ const isFinanceLabel = (v: unknown) => v === 'finance' || v === 'financial';
 const ANTHROPIC_API = 'https://api.anthropic.com/v1/messages';
 const MODEL = 'claude-haiku-4-5-20251001';
 
+/** First steps for someone with little data. Only suggests what is really missing. */
+function starterTips(lang: 'ar' | 'en', has: { moods: number; tasks: number; habits: number }) {
+  const pick = (ar: string, en: string) => (lang === 'en' ? en : ar);
+  const tips = [];
+  if (!has.tasks) tips.push({
+    kind: 'planning', priority: 8,
+    title: pick('ابدأ بمهمة واحدة', 'Start with one task'),
+    body: pick('ما عندك مهام مفتوحة الآن. أضف مهمة صغيرة تبغى تنجزها اليوم.', 'You have no open tasks right now. Add one small thing you want to finish today.'),
+    cta_label: pick('إضافة مهمة', 'Add a task'), cta_target: 'planning',
+  });
+  if (!has.moods) tips.push({
+    kind: 'mood', priority: 7,
+    title: pick('كيف مزاجك اليوم؟', 'How are you feeling today?'),
+    body: pick('ما سجّلت مزاجك بعد. من تبويب المزاج في هذه الصفحة تقدر تسجّله في ثوانٍ.', 'You haven\'t logged a mood yet. The Mood tab on this page takes a few seconds.'),
+    cta_label: null, cta_target: null,
+  });
+  if (!has.habits) tips.push({
+    kind: 'planning', priority: 6,
+    title: pick('اختر عادة يومية بسيطة', 'Pick one simple daily habit'),
+    body: pick('ما عندك عادات نشطة. عادة صغيرة كل يوم أسهل في الاستمرار.', 'You have no active habits. A small one is easier to keep up every day.'),
+    cta_label: pick('إضافة عادة', 'Add a habit'), cta_target: 'planning',
+  });
+  return tips.map(tip => ({ ...tip, confidence: 0.6 }));
+}
+
 serve(async (req) => {
   const cors = corsHeadersFor(req);
   if (req.method === 'OPTIONS') return new Response(null, { headers: cors });
@@ -177,6 +202,8 @@ ${FINANCE_ENABLED ? `- finance: ONLY generate if finance.transactions_count > 0 
     });
 
     const json = await resp.json();
+    // An API error has no content; it must not pass as "nothing to recommend".
+    if (!resp.ok) throw new Error(`Claude API ${resp.status}: ${json?.error?.type ?? 'unknown'}`);
     const raw = json.content?.[0]?.text ?? '[]';
     const cleaned = raw.replace(/```json|```/g, '').trim();
     recs = JSON.parse(cleaned);
@@ -186,6 +213,9 @@ ${FINANCE_ENABLED ? `- finance: ONLY generate if finance.transactions_count > 0 
     console.error('Claude parse error', e);
     return new Response(JSON.stringify({ error: 'generation_failed' }), { status: 500, headers: cors });
   }
+
+  // Too little data to personalize yet: offer honest first steps instead of an empty page.
+  if (recs.length === 0) recs = starterTips(lang, { moods: moods.length, tasks: tasksRes.data?.length ?? 0, habits: habits.length });
 
   const rows = recs.map(r => {
     const kind = r.kind ?? 'planning';
