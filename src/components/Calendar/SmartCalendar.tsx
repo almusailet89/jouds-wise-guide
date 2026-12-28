@@ -15,7 +15,7 @@ import {
 } from '@/components/ui/select';
 import {
   ChevronLeft, ChevronRight, Plus, Calendar as CalIcon, Moon,
-  Trash2, Repeat, MapPin, Bell, Sparkles, Check, Flame, CheckSquare,
+  Bell, Sparkles, Check, Flame, CheckSquare,
   LayoutGrid, Columns, AlignJustify, Star, AlertTriangle,
 } from 'lucide-react';
 import { supabase } from '@/integrations/supabase/client';
@@ -25,6 +25,7 @@ import { useLanguage } from '@/hooks/useLanguage';
 import { useTasks, Task, useEvents, EventRow } from '@/hooks/useDatabase';
 import { cn } from '@/lib/utils';
 import { EmptyState } from '@/components/ui/empty-state';
+import { DayDeck } from '@/components/Planning/DayDeck';
 import { CATEGORY_COLORS, CATEGORY_KEYS, PRIORITY_COLORS } from './calendarConstants';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
@@ -102,6 +103,7 @@ const eventOccursOn = (e: EventRow, day: Date): boolean => {
 };
 
 const taskOccursOn = (t: Task, day: Date): boolean => {
+  if (t.status === 'cancelled') return false; // still listed in the Kanban's cancelled column
   if (!t.due_date) return isSameDay(day, new Date()); // undated tasks surface on today
   return t.due_date === dateStr(day);
 };
@@ -160,7 +162,7 @@ const SmartCalendar: React.FC = () => {
   const { toast } = useToast();
   const { t, dir } = useLanguage();
   const { tasks, updateTask, addTask } = useTasks();
-  const { events, addEvent, deleteEvent: removeEvent } = useEvents();
+  const { events, addEvent, updateEvent, deleteEvent: removeEvent } = useEvents();
 
   // ── i18n-computed arrays (inside component so t() is available) ──────────────
   const MONTHS = Array.from({ length: 12 }, (_, i) => t(`cal.month.${i}` as any));
@@ -415,12 +417,13 @@ const SmartCalendar: React.FC = () => {
   };
 
   // ── Toggle habit log ──────────────────────────────────────────────────────────
-  const toggleHabit = async (habitId: string, day: Date) => {
-    if (!user) return;
+  const toggleHabit = async (habitId: string, day: Date): Promise<boolean> => {
+    if (!user) return false;
     const ds = dateStr(day);
     const existing = habitLogs.find(l => l.habit_id === habitId && (l.completed_date ?? l.date) === ds);
     if (existing) {
-      await (supabase as any).from('habit_logs').delete().eq('id', existing.id);
+      const { error } = await (supabase as any).from('habit_logs').delete().eq('id', existing.id);
+      if (error) { toast({ title: t('cal.toast.save.fail'), variant: 'destructive' }); return false; }
       setHabitLogs(prev => prev.filter(l => l.id !== existing.id));
     } else {
       const { data, error } = await (supabase as any).from('habit_logs').insert({
@@ -428,8 +431,10 @@ const SmartCalendar: React.FC = () => {
         date: ds,           // original DB column
         completed_date: ds, // new column added by migration
       }).select().single();
-      if (!error && data) setHabitLogs(prev => [...prev, data]);
+      if (error || !data) { toast({ title: t('cal.toast.save.fail'), variant: 'destructive' }); return false; }
+      setHabitLogs(prev => [...prev, data]);
     }
+    return true;
   };
 
   // ── Period label ─────────────────────────────────────────────────────────────
@@ -445,14 +450,22 @@ const SmartCalendar: React.FC = () => {
   // ═══════════════════════════════════════════════════════════════════════════
   // ─── Day Detail Panel ──────────────────────────────────────────────────────
   // ═══════════════════════════════════════════════════════════════════════════
-  const DayPanel: React.FC<{ day: Date; items: DayItems; compact?: boolean }> = ({ day, items, compact }) => {
+  // Called as a function, not <DayPanel/>: a component defined here would remount on every
+  // calendar render and the card deck would lose its place.
+  const renderDayPanel = ({ day, items, compact }: { day: Date; items: DayItems; compact?: boolean }) => {
     const ds = dateStr(day);
     const isToday_ = isSameDay(day, now);
     const habitDone = (hId: string) => items.habitLogs.some(l => l.habit_id === hId);
 
+    const openEvents = items.events.filter(e => !e.completed_at);
+    const doneEvents = items.events.filter(e => !!e.completed_at);
+    const openTasks  = items.tasks.filter(t => t.status !== 'completed');
+    const doneTasks  = items.tasks.filter(t => t.status === 'completed');
+    const openHabits = items.habits.filter(h => !habitDone(h.id));
+    const doneHabits = items.habits.filter(h => habitDone(h.id));
+
     const totalItems = items.events.length + items.tasks.length + items.habits.length;
-    const doneItems  = items.tasks.filter(t => t.status === 'completed').length +
-                       items.habits.filter(h => habitDone(h.id)).length;
+    const doneItems  = doneEvents.length + doneTasks.length + doneHabits.length;
     const pct = totalItems > 0 ? Math.round((doneItems / totalItems) * 100) : 0;
 
     return (
@@ -480,37 +493,26 @@ const SmartCalendar: React.FC = () => {
           )}
         </div>
 
-        {/* Events */}
-        {items.events.length > 0 && (
-          <div className="space-y-1">
-            <p className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wide font-arabic">{t('cal.section.events')}</p>
-            {items.events.map(e => (
-              <div key={e.id} className="flex items-center gap-2 p-2 rounded-xl border border-border/30 bg-card/50 group">
-                <span className={cn('w-2 h-2 rounded-full flex-shrink-0', cat(e.category).color.replace('text-white', ''))} />
-                <div className="flex-1 min-w-0">
-                  <p className="text-xs font-arabic font-medium truncate">{e.title}</p>
-                  <div className="flex items-center gap-2 text-[10px] text-muted-foreground font-arabic">
-                    {!e.all_day && (e.starts_at || e.start_at) && <span>⏰ {new Date((e.starts_at ?? e.start_at)!).toLocaleTimeString('en', { hour: '2-digit', minute: '2-digit' })}</span>}
-                    {e.all_day && <span>{t('cal.allday.label')}</span>}
-                    {e.location && <span className="flex items-center gap-0.5"><MapPin className="w-2.5 h-2.5" />{e.location}</span>}
-                    {e.recurrence && <Repeat className="w-3 h-3 text-jood-teal-400" />}
-                  </div>
-                </div>
-                <button onClick={() => removeEvent(e.id)} className="opacity-0 group-hover:opacity-60 hover:!opacity-100 text-muted-foreground hover:text-destructive">
-                  <Trash2 className="w-3.5 h-3.5" />
-                </button>
-              </div>
-            ))}
-          </div>
-        )}
+        {/* Open events, tasks and habits — swipe, then done / reschedule / cancel */}
+        <DayDeck
+          key={ds}
+          day={day}
+          events={openEvents}
+          tasks={openTasks}
+          habits={openHabits}
+          updateTask={updateTask}
+          updateEvent={updateEvent}
+          deleteEvent={removeEvent}
+          toggleHabit={toggleHabit}
+        />
 
         {/* Reminders — events that have a reminder_min set */}
-        {items.events.some(e => e.reminder_min) && (
+        {openEvents.some(e => e.reminder_min) && (
           <div className="space-y-1">
             <p className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wide font-arabic flex items-center gap-1">
               <Bell className="w-3 h-3" /> {t('cal.section.reminders')}
             </p>
-            {items.events.filter(e => e.reminder_min).map(e => {
+            {openEvents.filter(e => e.reminder_min).map(e => {
               const rawStart = e.starts_at ?? e.start_at ?? new Date().toISOString();
               const reminderTime = new Date(new Date(rawStart).getTime() - e.reminder_min! * 60 * 1000);
               return (
@@ -532,11 +534,28 @@ const SmartCalendar: React.FC = () => {
           </div>
         )}
 
-        {/* Tasks */}
-        {items.tasks.length > 0 && (
+        {/* Done events — tap to reopen */}
+        {doneEvents.length > 0 && (
+          <div className="space-y-1">
+            <p className="text-[11px] font-semibold text-muted-foreground font-arabic">{t('cal.section.events')} ✓</p>
+            {doneEvents.map(e => (
+              <button
+                key={e.id}
+                onClick={() => updateEvent(e.id, { completed_at: null })}
+                className="w-full flex items-center gap-2.5 p-2 rounded-xl border border-border/30 bg-card/50 hover:bg-muted/30 transition-colors text-start opacity-60"
+              >
+                <span className="w-4 h-4 rounded-full bg-jood-teal-700 flex items-center justify-center flex-shrink-0"><Check className="w-2.5 h-2.5 text-white" /></span>
+                <span className="text-xs font-arabic flex-1 truncate line-through text-muted-foreground">{e.title}</span>
+              </button>
+            ))}
+          </div>
+        )}
+
+        {/* Done tasks — tap to reopen */}
+        {doneTasks.length > 0 && (
           <div className="space-y-1">
             <p className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wide font-arabic">{t('cal.section.tasks')}</p>
-            {items.tasks.map(t => (
+            {doneTasks.map(t => (
               <button
                 key={t.id}
                 onClick={() => toggleTask(t)}
@@ -560,11 +579,11 @@ const SmartCalendar: React.FC = () => {
           </div>
         )}
 
-        {/* Habits */}
-        {items.habits.length > 0 && (
+        {/* Done habits, with streaks */}
+        {doneHabits.length > 0 && (
           <div className="space-y-1">
             <p className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wide font-arabic">{t('cal.section.habits')}</p>
-            {items.habits.map(h => {
+            {doneHabits.map(h => {
               const done = habitDone(h.id);
               // Compute streak
               let streak = 0;
@@ -808,7 +827,7 @@ const SmartCalendar: React.FC = () => {
             <CardContent className="p-4">
               <AnimatePresence mode="wait">
                 <motion.div key={dateStr(selected)} initial={{ opacity: 0, x: 10 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0 }} transition={{ duration: 0.18 }}>
-                  <DayPanel day={selected} items={selectedItems} />
+                  {renderDayPanel({ day: selected, items: selectedItems })}
                 </motion.div>
               </AnimatePresence>
             </CardContent>
@@ -893,7 +912,7 @@ const SmartCalendar: React.FC = () => {
           {/* Selected day full detail */}
           <Card>
             <CardContent className="p-4">
-              <DayPanel day={selected} items={selectedItems} />
+              {renderDayPanel({ day: selected, items: selectedItems })}
             </CardContent>
           </Card>
         </div>
@@ -903,7 +922,7 @@ const SmartCalendar: React.FC = () => {
       {viewMode === 'day' && (
         <Card>
           <CardContent className="p-5">
-            <DayPanel day={selected} items={selectedItems} />
+            {renderDayPanel({ day: selected, items: selectedItems })}
           </CardContent>
         </Card>
       )}

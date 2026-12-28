@@ -55,6 +55,7 @@ element and make it `bg-transparent` (see the dashboard `TabsList`).
 | Card / `.jood-card` | Glass, `rounded-2xl`. Icon tile: 36–44px, `bg-<accent>/15`. |
 | Buttons | `.jood-btn-primary` (gold pill), `.jood-btn-outline`. Espresso fill for active/selected. |
 | Charts (`Dashboard/chartTheme.tsx`, `GlassDonut.tsx`) | Glowing monotone areas with fading fill; segmented glow rings with the total in the centre; shared `PALETTE` and `SERIES`; glass tooltips; per-instance SVG ids via `useChartId`. Cash flow shows the last 6 complete months. |
+| Swipe deck (`ui/swipe-deck.tsx`, `Planning/DayDeck.tsx`) | Layered, angled glass cards for the day's open events, tasks and habits. Swiping, arrow keys, chevrons and tapping a card behind only browse; changes come from labelled buttons under the deck. Cards behind are near-opaque and show just an icon, so text never bleeds through. Done, cancel-task and reschedule offer Undo; deleting an event asks first. |
 | Overlays | Dialog, alert dialog, sheet, drawer, popover, menu, select: `glass glass-dense`, backdrop `bg-black/40` + slight blur. |
 | Toasts | Glass; errors get a red start edge and red title, not a red block. |
 | Problem states | Calm glass card: specific title, plain steps, a retry and a fallback action (see Majlis mic card). Never show raw error text. |

@@ -272,8 +272,8 @@ export const useTasks = () => {
     }
   };
 
-  const updateTask = async (id: string, updates: Partial<Task>) => {
-    if (!user) return;
+  const updateTask = async (id: string, updates: Partial<Task>): Promise<boolean> => {
+    if (!user) return false;
 
     const { error } = await supabase
       .from('tasks')
@@ -290,6 +290,7 @@ export const useTasks = () => {
     } else {
       fetchTasks();
     }
+    return !error;
   };
 
   const deleteTask = async (id: string) => {
@@ -369,8 +370,8 @@ export const useEvents = () => {
     }
   };
 
-  const updateEvent = async (id: string, updates: Partial<EventRow>) => {
-    if (!user) return;
+  const updateEvent = async (id: string, updates: Partial<EventRow>): Promise<boolean> => {
+    if (!user) return false;
 
     const { error } = await supabase
       .from('events')
@@ -383,10 +384,11 @@ export const useEvents = () => {
     } else {
       fetchEvents();
     }
+    return !error;
   };
 
-  const deleteEvent = async (id: string) => {
-    if (!user) return;
+  const deleteEvent = async (id: string): Promise<boolean> => {
+    if (!user) return false;
     const { error } = await supabase
       .from('events')
       .delete()
@@ -397,6 +399,7 @@ export const useEvents = () => {
     } else {
       fetchEvents();
     }
+    return !error;
   };
 
   return { events, loading, addEvent, updateEvent, deleteEvent, refetch: fetchEvents };
