@@ -11,6 +11,7 @@ import {
 import { useAuth } from '@/hooks/useAuth';
 import { useProfile, useTasks, useFinancialData } from '@/hooks/useDatabase';
 import { useLanguage } from '@/hooks/useLanguage';
+import { recommendationLanguage } from '@/lib/recommendationLanguage';
 import { useTimezone } from '@/hooks/useTimezone';
 import { supabase } from '@/integrations/supabase/client';
 import { cn } from '@/lib/utils';
@@ -31,6 +32,7 @@ interface Recommendation {
   confidence: number | null;
   dismissed_at: string | null;
   created_at: string;
+  signals: unknown;
 }
 
 // Prayer key lookup — maps API key to i18n key
@@ -112,9 +114,9 @@ export const HomeOverview: React.FC<HomeOverviewProps> = ({ onNavigate }) => {
       .order('created_at', { ascending: false })
       .limit(3)
       .then(({ data }: { data: Recommendation[] | null }) => {
-        setRecommendations((data ?? []).filter(r => !isFinanceKind(r.kind)));
+        setRecommendations((data ?? []).filter(r => !isFinanceKind(r.kind) && recommendationLanguage(r) === lang));
       });
-  }, [user?.id]);
+  }, [user?.id, lang]);
 
   // ── Today stats ─────────────────────────────────────────────────────────
   const today = new Date();
@@ -542,8 +544,8 @@ export const HomeOverview: React.FC<HomeOverviewProps> = ({ onNavigate }) => {
                     )}
                   </div>
                   <div>
-                    <p className="text-sm font-bold font-arabic leading-snug">{rec.title}</p>
-                    {rec.body && <p className="text-xs text-muted-foreground font-arabic mt-1 leading-relaxed line-clamp-2">{rec.body}</p>}
+                    <p style={{ direction: lang === 'ar' ? 'rtl' : 'ltr' }} className="text-sm font-bold font-arabic leading-snug">{rec.title}</p>
+                    {rec.body && <p style={{ direction: lang === 'ar' ? 'rtl' : 'ltr' }} className="text-xs text-muted-foreground font-arabic mt-1 leading-relaxed line-clamp-2">{rec.body}</p>}
                   </div>
                   <div className="flex gap-1.5">
                     <Button size="sm" className="h-7 text-[11px] flex-1" onClick={() => onNavigate(rec.cta_target ?? 'chat')}>

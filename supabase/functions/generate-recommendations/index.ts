@@ -36,6 +36,16 @@ serve(async (req) => {
 
   const userId = user.id;
 
+  // Write in the language the app is showing; fall back to the saved profile, then Arabic.
+  const body = await req.json().catch(() => null);
+  let language: unknown = body?.language;
+  if (language !== 'ar' && language !== 'en') {
+    const { data: profile } = await supabase.from('profiles').select('app_language').eq('user_id', userId).maybeSingle();
+    language = profile?.app_language;
+  }
+  const lang: 'ar' | 'en' = language === 'en' ? 'en' : 'ar';
+  const langName = lang === 'en' ? 'English' : 'Arabic';
+
   const rl = await checkAndIncrementRateLimit(supabase, userId, 'generate-recommendations', 10);
   if (rl.limited) {
     return new Response(JSON.stringify({ error: 'rate_limited', resets_at: rl.resetsAt }), {
@@ -43,19 +53,33 @@ serve(async (req) => {
     });
   }
 
+  const weekStart = new Date(Date.now() - 6 * 86_400_000).toISOString().slice(0, 10);
+
   // ── Gather context in parallel ───────────────────────────────────────────────
   const [
-    memoryRes, moodRes, tasksRes, habitsRes,
+    memoryRes, moodRes, tasksRes, habitsRes, habitLogsRes,
     finRes, goalsRes, portfolioRes,
   ] = await Promise.all([
     supabase.from('user_memories').select('category,content,importance').eq('user_id', userId).order('importance', { ascending: false }).limit(20),
-    supabase.from('mood_logs').select('score,label,note,created_at').eq('user_id', userId).order('created_at', { ascending: false }).limit(14),
-    supabase.from('tasks').select('title,priority,status,due_date').eq('user_id', userId).neq('status','completed').order('due_date').limit(10),
-    supabase.from('habits').select('name,frequency,streak,is_active').eq('user_id', userId).eq('is_active', true).limit(10),
+    supabase.from('mood_logs').select('mood_score,mood_label,note,created_at').eq('user_id', userId).order('created_at', { ascending: false }).limit(14),
+    supabase.from('tasks').select('title,priority,status,due_date').eq('user_id', userId).not('status', 'in', '(completed,cancelled)').order('due_date').limit(10),
+    supabase.from('habits').select('id,name,frequency,is_active').eq('user_id', userId).eq('is_active', true).limit(10),
+    supabase.from('habit_logs').select('habit_id,date').eq('user_id', userId).gte('date', weekStart),
     FINANCE_ENABLED ? supabase.from('financial_data').select('type,amount,currency,category,created_at').eq('user_id', userId).order('created_at', { ascending: false }).limit(30) : Promise.resolve({ data: [] }),
     FINANCE_ENABLED ? supabase.from('goals').select('title,target_amount,saved_amount,target_date,status').eq('user_id', userId).eq('status','open').limit(5) : Promise.resolve({ data: [] }),
     FINANCE_ENABLED ? supabase.from('portfolio_holdings').select('symbol,name,asset_type,quantity,avg_price,current_price').eq('user_id', userId).limit(15) : Promise.resolve({ data: [] }),
   ]);
+
+  // A failed lookup must not read as "the user has no data".
+  const lookups = { memories: memoryRes, moods: moodRes, tasks: tasksRes, habits: habitsRes, habit_logs: habitLogsRes };
+  for (const [name, res] of Object.entries(lookups)) {
+    if (res.error) {
+      console.error(`recommendations: ${name} lookup failed`, res.error.message);
+      return new Response(JSON.stringify({ error: 'context_unavailable' }), {
+        status: 500, headers: { ...cors, 'Content-Type': 'application/json' },
+      });
+    }
+  }
 
   // ── Summarise financials (no advice — facts only) ────────────────────────────
   const txns = finRes.data ?? [];
@@ -74,16 +98,23 @@ serve(async (req) => {
 
   // ── Mood trend ───────────────────────────────────────────────────────────────
   const moods = moodRes.data ?? [];
-  const avgMood = moods.length ? (moods.reduce((s, m) => s + (m.score ?? 5), 0) / moods.length).toFixed(1) : null;
+  const avgMood = moods.length ? (moods.reduce((s, m) => s + (m.mood_score ?? 5), 0) / moods.length).toFixed(1) : null;
   const moodTrend = moods.length >= 2
-    ? (moods[0].score > moods[moods.length - 1].score ? 'improving' : moods[0].score < moods[moods.length - 1].score ? 'declining' : 'stable')
+    ? (moods[0].mood_score > moods[moods.length - 1].mood_score ? 'improving' : moods[0].mood_score < moods[moods.length - 1].mood_score ? 'declining' : 'stable')
     : 'unknown';
 
+  const habits = (habitsRes.data ?? []).map(h => ({
+    name: h.name,
+    frequency: h.frequency,
+    days_done_last_7: new Set((habitLogsRes.data ?? []).filter(l => l.habit_id === h.id).map(l => l.date)).size,
+  }));
+
   const context = {
+    today: new Date().toISOString().slice(0, 10),
     memory: (memoryRes.data ?? []).filter((m: any) => FINANCE_ENABLED || !isFinanceLabel(m.category)),
-    mood: { entries: moods.slice(0, 7), avg: avgMood, trend: moodTrend },
+    mood: { total_logs: moods.length, entries: moods.slice(0, 7), avg: avgMood, trend: moodTrend },
     tasks: tasksRes.data ?? [],
-    habits: habitsRes.data ?? [],
+    habits,
     // Finance is parked for the release (see _shared/finance-scope.ts)
     ...(FINANCE_ENABLED ? {
       financial: {
@@ -106,18 +137,19 @@ serve(async (req) => {
   const apiKey = Deno.env.get('ANTHROPIC_API_KEY');
   if (!apiKey) return new Response(JSON.stringify({ error: 'no api key' }), { status: 500, headers: cors });
 
-  const systemPrompt = `You are JOOD AI's recommendation engine. Generate 6–9 personalized Arabic recommendations for this user based on their real data.
+  const systemPrompt = `You are JOOD AI's recommendation engine. Generate 6–9 personalized recommendations for this user based on their real data. Write every title, body and cta_label in ${langName}.
 
 Rules:
 - Output ONLY a JSON array, no markdown, no explanation.
-- Each item: { "kind": "${FINANCE_ENABLED ? 'finance|' : ''}health|planning|spiritual|mood", "title": "short Arabic title ≤ 8 words", "body": "1–2 Arabic sentences with a specific insight or gentle nudge", "cta_label": "Arabic button label ≤ 4 words or null", "cta_target": "${FINANCE_ENABLED ? 'financial|' : ''}planning|chat|null", "confidence": 0.0–1.0, "priority": 1–10 }
+- Each item: { "kind": "${FINANCE_ENABLED ? 'finance|' : ''}health|planning|spiritual|mood", "title": "short ${langName} title ≤ 8 words", "body": "1–2 ${langName} sentences with a specific insight or gentle nudge", "cta_label": "${langName} button label ≤ 4 words or null", "cta_target": "${FINANCE_ENABLED ? 'financial|' : ''}planning|chat|null", "confidence": 0.0–1.0, "priority": 1–10 }
 ${FINANCE_ENABLED ? `- finance: ONLY generate if finance.transactions_count > 0 OR portfolio.holdings_count > 0. If both are 0, skip finance entirely. Never invent numbers.
-` : `- Do NOT generate finance recommendations: money, spending, savings, goals and investments are out of scope for this version.\n`}- health/mood: ONLY generate if mood_summary.total_logs > 0. If no logs, skip.
-- planning: based on overdue tasks, upcoming deadlines, habit streaks.
+` : `- Do NOT generate finance recommendations: money, spending, savings, goals and investments are out of scope for this version.\n`}- health/mood: ONLY generate if mood.total_logs > 0. If no logs, skip.
+- planning: based on overdue tasks, upcoming deadlines, and habits' days_done_last_7.
 - spiritual: based on memory/preferences about religious practice.
 - Higher priority (8–10) for time-sensitive or high-importance items.
 - Confidence reflects how much data supports the recommendation.
 - Generate at least 1 recommendation per category IF AND ONLY IF real data exists for it.
+- The user's own data may be in another language. Still write in ${langName}; keep names and quoted task titles as they are.
 - CRITICAL: Do not invent numbers, amounts, or events. If a field is 0 or null, treat that category as empty.`;
 
   const userPrompt = `User context (JSON):\n${JSON.stringify(context, null, 2)}\n\nGenerate recommendations now.`;
@@ -167,17 +199,26 @@ ${FINANCE_ENABLED ? `- finance: ONLY generate if finance.transactions_count > 0 
       cta_target: r.cta_target ?? null,
       confidence: Math.min(1, Math.max(0, r.confidence ?? 0.7)),
       priority: Math.min(10, Math.max(1, Math.round(r.priority ?? 5))),
+      signals: { language: lang },
     };
   });
 
   // Replace the previous active batch only when a non-empty new batch exists.
   // Keeping multiple active generations produced duplicate and stale advice.
   if (rows.length > 0) {
+    // Save the new batch first, so a failed save never leaves the user with nothing.
+    const { data: saved, error: saveErr } = await supabase.from('ai_recommendations').insert(rows).select('id');
+    if (saveErr || !saved?.length) {
+      console.error('recommendations: save failed', saveErr?.message);
+      return new Response(JSON.stringify({ error: 'save_failed' }), {
+        status: 500, headers: { ...cors, 'Content-Type': 'application/json' },
+      });
+    }
     await supabase.from('ai_recommendations')
       .delete()
       .eq('user_id', userId)
-      .is('dismissed_at', null);
-    await supabase.from('ai_recommendations').insert(rows);
+      .is('dismissed_at', null)
+      .not('id', 'in', `(${saved.map(r => r.id).join(',')})`);
   }
 
   return new Response(JSON.stringify({ generated: rows.length }), {

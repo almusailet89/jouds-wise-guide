@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useCallback, useMemo, lazy, Suspense } from 'react';
+import React, { useEffect, useState, useCallback, useMemo, useRef, lazy, Suspense } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Card, CardContent } from '@/components/ui/card';
 
@@ -14,6 +14,8 @@ import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/hooks/useAuth';
 import { useToast } from '@/hooks/use-toast';
 import { useLanguage } from '@/hooks/useLanguage';
+import { useProfile } from '@/hooks/useProfile';
+import { recommendationLanguage } from '@/lib/recommendationLanguage';
 import { cn } from '@/lib/utils';
 import { JoodOrb } from '@/components/Voice/JoodOrb';
 import { Stagger, staggerItem, TONE, type Tone } from '@/components/ui/glass';
@@ -33,6 +35,7 @@ interface Recommendation {
   dismissed_at: string | null;
   acted_at: string | null;
   created_at: string;
+  signals: unknown;
 }
 
 // ─── Kind config ──────────────────────────────────────────────────────────────
@@ -58,7 +61,9 @@ interface AIRecommendationsProps {
 export const AIRecommendations: React.FC<AIRecommendationsProps> = ({ onNavigate }) => {
   const { user } = useAuth();
   const { toast } = useToast();
-  const { t, tg } = useLanguage();
+  const { t, tg, lang, dir } = useLanguage();
+  const { loading: profileLoading } = useProfile();
+  const attemptedLang = useRef<string | null>(null);
 
   const [items, setItems] = useState<Recommendation[]>([]);
   const [filter, setFilter] = useState<string>('all');
@@ -86,7 +91,7 @@ export const AIRecommendations: React.FC<AIRecommendationsProps> = ({ onNavigate
 
   // ── Filtered list ────────────────────────────────────────────────────────────
   const filtered = useMemo(() => {
-    const active = items.filter(item => !item.dismissed_at);
+    const active = items.filter(item => !item.dismissed_at && recommendationLanguage(item) === lang);
     const newest = active[0]?.created_at ? new Date(active[0].created_at).getTime() : 0;
     const batchStart = newest - 10 * 60 * 1000;
     const currentBatch = active
@@ -102,11 +107,11 @@ export const AIRecommendations: React.FC<AIRecommendationsProps> = ({ onNavigate
       if (filter !== 'all' && r.kind !== filter) return false;
       return true;
     });
-  }, [items, filter, showDismissed]);
+  }, [items, filter, showDismissed, lang]);
 
   // ── Counts per kind ──────────────────────────────────────────────────────────
   const counts = useMemo(() => {
-    const activeItems = items.filter(item => !item.dismissed_at);
+    const activeItems = items.filter(item => !item.dismissed_at && recommendationLanguage(item) === lang);
     const newest = activeItems[0]?.created_at ? new Date(activeItems[0].created_at).getTime() : 0;
     const active = activeItems
       .filter(item => new Date(item.created_at).getTime() >= newest - 10 * 60 * 1000)
@@ -119,7 +124,7 @@ export const AIRecommendations: React.FC<AIRecommendationsProps> = ({ onNavigate
       spiritual: active.filter(i => i.kind === 'spiritual').length,
       mood: active.filter(i => i.kind === 'mood').length,
     };
-  }, [items]);
+  }, [items, lang]);
 
   // ── Dismiss / Act ────────────────────────────────────────────────────────────
   const dismiss = async (id: string) => {
@@ -147,7 +152,7 @@ export const AIRecommendations: React.FC<AIRecommendationsProps> = ({ onNavigate
     if (!user) return;
     setGenerating(true);
     try {
-      const { error } = await supabase.functions.invoke('generate-recommendations');
+      const { error } = await supabase.functions.invoke('generate-recommendations', { body: { language: lang } });
       if (error) throw error;
       await load();
       if (!silent) toast({ title: t('rec.toast.generated'), description: tg('rec.toast.generated.desc') });
@@ -158,16 +163,19 @@ export const AIRecommendations: React.FC<AIRecommendationsProps> = ({ onNavigate
     }
   };
 
-  // ── Auto-refresh: generate on first load or if newest rec is > 7 days old ──
+  // ── Auto-refresh: on first load, when the newest batch is > 7 days old, or in another
+  //    language than the app. One try per language, so a failure never loops. ──
   useEffect(() => {
-    if (!user || loading) return;
+    if (!user || loading || profileLoading || generating || attemptedLang.current === lang) return;
     const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
-    const newest = items[0]?.created_at ? new Date(items[0].created_at).getTime() : 0;
-    if (Date.now() - newest > WEEK_MS) {
+    const latest = items.find(item => !item.dismissed_at) ?? items[0];
+    const newest = latest ? new Date(latest.created_at).getTime() : 0;
+    if (Date.now() - newest > WEEK_MS || !latest || recommendationLanguage(latest) !== lang) {
+      attemptedLang.current = lang;
       generate(true);
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [loading, user]);
+  }, [loading, profileLoading, generating, user, lang]);
 
   // ─── Render ────────────────────────────────────────────────────────────────
   return (
@@ -179,7 +187,7 @@ export const AIRecommendations: React.FC<AIRecommendationsProps> = ({ onNavigate
             <Brain className="w-5 h-5 text-teal-600 dark:text-teal-300" />
             <h2 className="text-xl font-bold font-arabic">{t('rec.title')}</h2>
           </div>
-          <p className="text-xs text-muted-foreground font-arabic">
+          <p className="text-xs text-muted-foreground font-arabic" style={{ direction: dir }}>
             {t('rec.subtitle')}
           </p>
         </div>
@@ -238,7 +246,7 @@ export const AIRecommendations: React.FC<AIRecommendationsProps> = ({ onNavigate
         }>
           <MoodTracker />
         </Suspense>
-      ) : loading ? (
+      ) : loading || (generating && filtered.length === 0) ? (
         <div className="text-center py-12 text-muted-foreground text-xs font-arabic">
           <Loader2 className="w-6 h-6 mx-auto mb-2 animate-spin opacity-40" />
           {t('rec.loading')}
@@ -310,8 +318,8 @@ export const AIRecommendations: React.FC<AIRecommendationsProps> = ({ onNavigate
                           </button>
                         )}
                       </div>
-                      <h3 className="mb-1 text-sm font-bold font-arabic text-foreground">{r.title}</h3>
-                      {r.body && <p className="text-[13px] leading-relaxed text-foreground/75 font-arabic">{r.body}</p>}
+                      <h3 style={{ direction: recommendationLanguage(r) === 'ar' ? 'rtl' : 'ltr' }} className="mb-1 text-sm font-bold font-arabic text-foreground">{r.title}</h3>
+                      {r.body && <p style={{ direction: recommendationLanguage(r) === 'ar' ? 'rtl' : 'ltr' }} className="text-[13px] leading-relaxed text-foreground/75 font-arabic">{r.body}</p>}
                     </motion.div>
                   </div>
 
