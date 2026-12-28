@@ -144,7 +144,7 @@ export const HomeOverview: React.FC<HomeOverviewProps> = ({ onNavigate }) => {
     // Fetch active habits that occur today
     const { data: habits } = await (supabase as any)
       .from('habits')
-      .select('id, title, time_of_day, target_days')
+      .select('id, name, time_of_day, target_days')
       .eq('user_id', user.id)
       .neq('is_active', false);
 
@@ -193,7 +193,7 @@ export const HomeOverview: React.FC<HomeOverviewProps> = ({ onNavigate }) => {
       setCompletedHabitIds(prev => { const n = new Set(prev); n.delete(habitId); return n; });
     } else {
       await (supabase as any).from('habit_logs')
-        .insert({ user_id: user.id, habit_id: habitId, date: todayStr, completed_date: todayStr, completed: true });
+        .insert({ user_id: user.id, habit_id: habitId, date: todayStr, completed_date: todayStr });
       setCompletedHabitIds(prev => new Set([...prev, habitId]));
     }
   };
@@ -506,7 +506,7 @@ export const HomeOverview: React.FC<HomeOverviewProps> = ({ onNavigate }) => {
                     return (
                       <PriorityRow
                         key={h.id}
-                        title={h.title ?? h.name}
+                        title={h.name}
                         subtitle={h.time_of_day ?? undefined}
                         tone={done ? 'positive' : 'neutral'}
                         leading={done ? <CheckCircle2 className="w-4 h-4" /> : <Circle className="w-4 h-4" />}
