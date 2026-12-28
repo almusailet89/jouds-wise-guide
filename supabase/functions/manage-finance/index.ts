@@ -50,7 +50,8 @@ serve(async (req) => {
 
     // Rate-limit writes only (POST/PATCH/DELETE) — reads aren't the abuse vector.
     if (method !== 'GET') {
-      const { isAdmin, isSignature } = await getPlanTier(supabase, user.id);
+      const service = createClient(Deno.env.get('SUPABASE_URL') ?? '', Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '');
+      const { isAdmin, isSignature } = await getPlanTier(service, user.id);
       if (!isAdmin) {
         const limit = isSignature ? 100 : 30;
         const rl = await checkAndIncrementRateLimit(supabase, user.id, 'manage-finance-write', limit);

@@ -943,7 +943,10 @@ function buildPreview(name: string, args: any, voiceMode: boolean): string {
 
 import { getProviderKey } from "../_shared/provider-keys.ts";
 import { recentHistory } from "../_shared/recent-history.ts";
+import { getPlanTier } from "../_shared/rate-limit.ts";
 import { FINANCE_ENABLED, FINANCE_TOOL_NAMES } from "../_shared/finance-scope.ts";
+
+const HOURLY_LIMIT = { base: 60, signature: 200 };
 
 serve(async (req) => {
   const corsHeaders = corsHeadersFor(req);
@@ -996,58 +999,30 @@ serve(async (req) => {
     }
 
     // ── Rate limiting — per-user per-hour AI request cap ────────────────────
+    // Essential 60, Signature 200, admins unlimited. The plan is only looked up
+    // once someone passes the base limit, so ordinary messages stay fast.
     stage = 'rate_limit';
     try {
-      const windowHour = new Date();
-      windowHour.setMinutes(0, 0, 0);
-      const windowKey = windowHour.toISOString();
+      const { data: used, error: usageError } = await supabaseClient
+        .rpc('increment_ai_usage', { p_user_id: userId });
+      if (usageError) throw usageError;
 
-      // Fetch role to determine limit (Essential=60, Signature=200, admin=unlimited)
-      const { data: roleRow } = await supabaseClient
-        .from('user_roles').select('role').eq('user_id', userId).maybeSingle();
-      const isAdminUser = roleRow?.role === 'admin' || roleRow?.role === 'moderator';
-
-      // Fetch plan via subscriptions table (subscription status)
-      const { data: subRow } = await supabaseClient
-        .from('subscriptions_moyasar').select('plan, status, expires_at').eq('user_id', userId).eq('status', 'paid').maybeSingle();
-      // Default to essential limits; Signature plan gets higher limit
-      const planIsCurrent = !!subRow && (!subRow.expires_at || new Date(subRow.expires_at) > new Date());
-      const isSignature = planIsCurrent && !!subRow.plan?.toLowerCase().includes('signature');
-      const hourlyLimit = isAdminUser ? Infinity : isSignature ? 200 : 60;
-
-      if (hourlyLimit !== Infinity) {
-        // Upsert counter — increment atomically
-        const { data: counter } = await supabaseClient
-          .from('usage_counters')
-          .select('ai_requests')
-          .eq('user_id', userId)
-          .eq('window_hour', windowKey)
-          .maybeSingle();
-
-        const currentCount = counter?.ai_requests ?? 0;
-        if (currentCount >= hourlyLimit) {
+      if (used > HOURLY_LIMIT.base) {
+        const { isAdmin, isSignature } = await getPlanTier(supabaseClient, userId);
+        const limit = isSignature ? HOURLY_LIMIT.signature : HOURLY_LIMIT.base;
+        if (!isAdmin && used > limit) {
+          const resetsAt = new Date();
+          resetsAt.setUTCMinutes(60, 0, 0);
           return new Response(
-            JSON.stringify({
-              error: 'rate_limited',
-              message: isSignature
-                ? 'تجاوزت حد ٢٠٠ طلب في الساعة. يُعاد تعيين الحد بداية الساعة التالية.'
-                : 'تجاوزت حد ٦٠ طلباً في الساعة. الترقية إلى Signature تتيح ٢٠٠ طلب/ساعة.',
-              limit: hourlyLimit,
-              used: currentCount,
-              resets_at: new Date(windowHour.getTime() + 3600000).toISOString(),
-            }),
+            JSON.stringify({ error: 'rate_limited', limit, is_signature: isSignature, resets_at: resetsAt.toISOString() }),
             { status: 429, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
           );
         }
-
-        // Increment counter (upsert)
-        await supabaseClient.from('usage_counters').upsert({
-          user_id: userId,
-          window_hour: windowKey,
-          ai_requests: currentCount + 1,
-        }, { onConflict: 'user_id,window_hour' });
       }
-    } catch { /* non-fatal — never block request on rate limit error */ }
+    } catch (err: any) {
+      // Never block a message because counting failed, but do leave a trace.
+      console.error('[ai-chat] usage count failed:', err?.message ?? err);
+    }
 
     // Profile + memory taxonomy (parallel for speed) — non-fatal
     stage = 'profile';

@@ -5,6 +5,8 @@
 // Non-fatal by design: if the counter read/write itself fails, the request proceeds —
 // a broken counter should never be the reason a legitimate user gets blocked.
 
+import { fetchPlan, savePlan } from "./stripe-plan.ts";
+
 // deno-lint-ignore no-explicit-any
 type SupabaseClient = any;
 
@@ -20,18 +22,36 @@ export interface PlanTier {
   isSignature: boolean;
 }
 
-// Mirrors the tier-detection already proven in ai-chat/index.ts (lines ~932-942):
+const PLAN_CACHE_MS = 15 * 60_000;
+
+/** Signature or not, from Stripe. Uses the last answer for 15 minutes, or for longer if Stripe is down. */
+async function hasSignature(supabase: SupabaseClient, userId: string): Promise<boolean> {
+  const { data: cached } = await supabase
+    .from("stripe_plan_cache").select("tier, checked_at").eq("user_id", userId).maybeSingle();
+  if (cached && Date.now() - new Date(cached.checked_at).getTime() < PLAN_CACHE_MS) {
+    return cached.tier === "signature";
+  }
+  try {
+    const stripeKey = Deno.env.get("STRIPE_SECRET_KEY");
+    if (!stripeKey) throw new Error("STRIPE_SECRET_KEY is not set");
+    const { data, error } = await supabase.auth.admin.getUserById(userId);
+    if (error) throw error;
+    const plan = data.user?.email ? await fetchPlan(stripeKey, data.user.email) : null;
+    await savePlan(supabase, userId, plan);
+    return plan?.tier === "signature";
+  } catch (err) {
+    console.error("plan lookup failed:", err instanceof Error ? err.message : err);
+    return cached?.tier === "signature";
+  }
+}
+
 // admin/moderator role → unlimited; Signature plan → higher limit; else → base limit.
+// Needs a service-role client.
 export async function getPlanTier(supabase: SupabaseClient, userId: string): Promise<PlanTier> {
   const { data: roleRow } = await supabase
     .from("user_roles").select("role").eq("user_id", userId).maybeSingle();
   const isAdmin = roleRow?.role === "admin" || roleRow?.role === "moderator";
-
-  const { data: subRow } = await supabase
-    .from("subscriptions_moyasar").select("plan_id, status").eq("user_id", userId).eq("status", "active").maybeSingle();
-  const isSignature = !!(subRow?.plan_id?.includes("Signature") || subRow?.plan_id?.includes("vSc0"));
-
-  return { isAdmin, isSignature };
+  return { isAdmin, isSignature: !isAdmin && await hasSignature(supabase, userId) };
 }
 
 export async function checkAndIncrementRateLimit(

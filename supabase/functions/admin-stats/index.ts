@@ -1,6 +1,8 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.57.2";
 import { corsHeadersFor } from "../_shared/cors.ts";
+import { getProviderKey } from "../_shared/provider-keys.ts";
+import { checkElevenLabs, checkProvider, checkStripe, type CheckState } from "../_shared/provider-check.ts";
 
 // ═══════════════════════════════════════════════════════════════════════════════
 // admin-stats — aggregate metrics for the founder dashboard
@@ -8,7 +10,56 @@ import { corsHeadersFor } from "../_shared/cors.ts";
 // Browser RLS correctly blocks cross-user reads, so the admin page calls this
 // instead. Service role runs the aggregates, but ONLY after verifying the
 // caller's JWT belongs to a user with the 'admin' role in user_roles.
+//
+// Body { action }: "stats" (default), "health", "users", or
+// "set_role" with { user_id, role }.
 // ═══════════════════════════════════════════════════════════════════════════════
+
+const ROLES = ["user", "moderator", "admin"];
+
+// deno-lint-ignore no-explicit-any
+async function health(supabase: any) {
+  const provider = async (p: "openai" | "gemini"): Promise<CheckState> => {
+    const key = await getProviderKey(supabase, p);
+    return key ? await checkProvider(p, key) : "not_set";
+  };
+  const [database, openai, gemini, elevenlabs, stripe] = await Promise.all([
+    supabase.from("profiles").select("user_id", { head: true, count: "exact" })
+      .then((r: { error: unknown }) => (r.error ? "unavailable" : "ok")),
+    provider("openai"),
+    provider("gemini"),
+    checkElevenLabs(Deno.env.get("ELEVENLABS_API_KEY")),
+    checkStripe(Deno.env.get("STRIPE_SECRET_KEY")),
+  ]);
+  return { database, openai, gemini, elevenlabs, stripe };
+}
+
+// deno-lint-ignore no-explicit-any
+async function listUsers(supabase: any) {
+  const accounts = [];
+  for (let page = 1; ; page++) {
+    const { data, error } = await supabase.auth.admin.listUsers({ page, perPage: 1000 });
+    if (error) throw error;
+    accounts.push(...data.users);
+    if (data.users.length < 1000) break;
+  }
+  const [profiles, roles] = await Promise.all([
+    supabase.from("profiles").select("user_id, display_name").limit(10000),
+    supabase.from("user_roles").select("user_id, role").limit(10000),
+  ]);
+  if (profiles.error) throw profiles.error;
+  if (roles.error) throw roles.error;
+  // deno-lint-ignore no-explicit-any
+  const byUser = (rows: any[]) => new Map(rows.map((r) => [r.user_id, r]));
+  const profileOf = byUser(profiles.data), roleOf = byUser(roles.data);
+  return accounts.map((u) => ({
+    id: u.id,
+    email: u.email ?? null,
+    created_at: u.created_at,
+    display_name: profileOf.get(u.id)?.display_name ?? null,
+    role: roleOf.get(u.id)?.role ?? "user",
+  }));
+}
 
 serve(async (req) => {
   const corsHeaders = corsHeadersFor(req);
@@ -39,6 +90,24 @@ serve(async (req) => {
     if (!roleRow) {
       return new Response(JSON.stringify({ error: "Admin role required" }),
         { status: 403, headers: { ...corsHeaders, "Content-Type": "application/json" } });
+    }
+
+    const reply = (body: unknown, status = 200) => new Response(JSON.stringify(body),
+      { status, headers: { ...corsHeaders, "Content-Type": "application/json" } });
+    const body = await req.json().catch(() => ({}));
+
+    if (body.action === "health") return reply({ health: await health(supabase) });
+    if (body.action === "users") return reply({ users: await listUsers(supabase) });
+    if (body.action === "set_role") {
+      if (typeof body.user_id !== "string" || !ROLES.includes(body.role)) return reply({ error: "invalid_request" }, 400);
+      // Stops an admin locking themselves out; another admin can still do it.
+      if (body.user_id === userData.user.id) return reply({ error: "own_role" }, 409);
+      const { data: saved, error } = await supabase.from("user_roles")
+        .upsert({ user_id: body.user_id, role: body.role }, { onConflict: "user_id" })
+        .select("role").single();
+      if (error) throw error;
+      console.log(`role change: ${userData.user.id} set ${body.user_id} to ${saved.role}`);
+      return reply({ role: saved.role });
     }
 
     // ── Aggregates ──────────────────────────────────────────────────────────
@@ -84,7 +153,7 @@ serve(async (req) => {
 
   } catch (err) {
     console.error("admin-stats error:", err);
-    return new Response(JSON.stringify({ error: String(err) }),
+    return new Response(JSON.stringify({ error: "internal" }),
       { status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" } });
   }
 });

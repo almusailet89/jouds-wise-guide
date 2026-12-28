@@ -11,6 +11,7 @@ interface SubscriptionData {
   /** true when Stripe status is "past_due" — payment failed, grace period active */
   paymentIssue?: boolean;
   plan: 'monthly' | 'annual' | null;
+  tier?: 'essential' | 'signature' | null;
   subscriptionEnd: string | null;
   trialEnd?: string | null;
 }

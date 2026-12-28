@@ -3,16 +3,12 @@ import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.57.2";
 import { corsHeadersFor } from "../_shared/cors.ts";
 import { getProviderKey, type Provider } from "../_shared/provider-keys.ts";
+import { checkProvider } from "../_shared/provider-check.ts";
 
 const PROVIDERS: Provider[] = ["openai", "gemini"];
 
-/** A cheap authenticated call: lists models, costs nothing. */
-async function testKey(provider: Provider, key: string): Promise<boolean> {
-  const res = provider === "openai"
-    ? await fetch("https://api.openai.com/v1/models", { headers: { Authorization: `Bearer ${key}` } })
-    : await fetch("https://generativelanguage.googleapis.com/v1beta/models", { headers: { "x-goog-api-key": key } });
-  return res.ok;
-}
+/** A valid key is worth saving even while the account behind it is out of credits. */
+const SAVEABLE = ["ok", "no_credits", "busy"];
 
 serve(async (req) => {
   const cors = corsHeadersFor(req);
@@ -47,17 +43,19 @@ serve(async (req) => {
 
     if (action === "test") {
       const k = await getProviderKey(supabase, provider);
-      return reply({ ok: !!k && await testKey(provider, k) });
+      return reply({ state: k ? await checkProvider(provider, k) : "not_set" });
     }
 
     if (action === "save") {
       const clean = typeof key === "string" ? key.trim() : "";
       if (clean.length < 20 || clean.length > 300 || /\s/.test(clean)) return reply({ error: "invalid_key" }, 400);
       // Only a key the provider accepts is stored, so a typo cannot break chat or voice.
-      if (!await testKey(provider, clean)) return reply({ error: "rejected_by_provider" }, 400);
+      const state = await checkProvider(provider, clean);
+      if (state === "unavailable") return reply({ error: "provider_unreachable" }, 502);
+      if (!SAVEABLE.includes(state)) return reply({ error: "rejected_by_provider" }, 400);
       const { error } = await supabase.rpc("set_provider_key", { p_provider: provider, p_key: clean });
       if (error) throw error;
-      return reply({ ok: true, last4: clean.slice(-4) });
+      return reply({ state, last4: clean.slice(-4) });
     }
 
     return reply({ error: "unknown_action" }, 400);

@@ -26,6 +26,7 @@ import { cn } from '@/lib/utils';
 import { GlassCard, AnimatedNumber } from '@/components/ui/glass';
 import { ApiKeysTab } from '@/components/Admin/ApiKeysTab';
 import { KeyRound } from 'lucide-react';
+import { healthLabel, type CheckState } from '@/lib/providerStatus';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 interface SystemStats {
@@ -35,10 +36,10 @@ interface SystemStats {
   messages_7d?: number; voice_events_30d?: number; mrr_sar?: number;
 }
 interface UserData {
-  id: string; email: string; created_at: string;
-  profile?: { display_name?: string; base_currency?: string };
-  role?: { role: string };
+  id: string; email: string | null; created_at: string;
+  display_name: string | null; role: string;
 }
+type Health = Record<'database' | 'openai' | 'gemini' | 'elevenlabs' | 'stripe', CheckState>;
 interface DiscountCode {
   id: string; code: string; type: 'percent' | 'fixed';
   value: number; used_count: number; max_uses: number | null;
@@ -97,7 +98,24 @@ const StatCard = ({ label, value, sub, gold }: { label: string; value: string | 
 );
 
 // ─── Overview tab ─────────────────────────────────────────────────────────────
-const OverviewTab = ({ stats, onRefresh }: { stats: SystemStats; onRefresh: () => void }) => (
+const HEALTH_ROWS: { key: keyof Health; label: string }[] = [
+  { key: 'database',   label: 'Database' },
+  { key: 'openai',     label: 'Chat (OpenAI)' },
+  { key: 'gemini',     label: 'Majlis voice (Google Gemini)' },
+  { key: 'elevenlabs', label: 'Read aloud (ElevenLabs)' },
+  { key: 'stripe',     label: 'Payments (Stripe)' },
+];
+
+const TONE_CLASS = {
+  good: 'bg-emerald-500/20 text-emerald-300 border-emerald-500/30',
+  warn: 'bg-amber-500/20 text-amber-300 border-amber-500/30',
+  bad:  'bg-red-500/20 text-red-300 border-red-500/30',
+  idle: 'bg-white/10 text-white/60 border-white/15',
+};
+
+const OverviewTab = ({ stats, health, healthError, onRefresh }: {
+  stats: SystemStats; health: Health | null; healthError: boolean; onRefresh: () => void;
+}) => (
   <div className="space-y-6">
     <div className="flex items-center justify-between">
       <h2 className="text-white text-xl font-bold">Platform Overview</h2>
@@ -121,31 +139,34 @@ const OverviewTab = ({ stats, onRefresh }: { stats: SystemStats; onRefresh: () =
     <Card className="border-white/10 bg-white/5">
       <CardHeader><CardTitle className="text-white text-sm">System Health</CardTitle></CardHeader>
       <CardContent className="space-y-3">
-        {[
-          { label: 'Database', status: 'Healthy', ok: true },
-          { label: 'OpenAI (GPT-4o)', status: 'Operational', ok: true },
-          { label: 'ElevenLabs Voice', status: 'Operational', ok: true },
-          { label: 'Stripe Payments', status: 'Active', ok: true },
-          { label: 'Supabase Edge Functions', status: 'All running', ok: true },
-        ].map(({ label, status, ok }) => (
-          <div key={label} className="flex justify-between items-center">
-            <span className="text-white/70 text-sm">{label}</span>
-            <Badge className={cn('text-xs', ok ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/30' : 'bg-red-500/20 text-red-300')}>
-              {ok ? <CheckCircle2 className="w-3 h-3 mr-1" /> : <AlertCircle className="w-3 h-3 mr-1" />}{status}
-            </Badge>
-          </div>
-        ))}
+        {HEALTH_ROWS.map(({ key, label }) => {
+          const { text, tone } = health ? healthLabel(health[key])
+            : healthError ? { text: 'Could not check', tone: 'warn' as const }
+            : { text: 'Checking…', tone: 'idle' as const };
+          const Icon = tone === 'good' ? CheckCircle2 : tone === 'idle' ? Clock : AlertCircle;
+          return (
+            <div key={key} className="flex justify-between items-center gap-3">
+              <span className="text-white/70 text-sm">{label}</span>
+              <Badge className={cn('text-xs whitespace-nowrap', TONE_CLASS[tone])}>
+                <Icon className="w-3 h-3 mr-1" aria-hidden />{text}
+              </Badge>
+            </div>
+          );
+        })}
       </CardContent>
     </Card>
   </div>
 );
 
 // ─── Users tab ────────────────────────────────────────────────────────────────
-const UsersTab = ({ users, loading, onAssignRole }: { users: UserData[]; loading: boolean; onAssignRole: (uid: string, role: string) => void }) => {
+const UsersTab = ({ users, loading, failed, ownId, savingId, onAssignRole }: {
+  users: UserData[]; loading: boolean; failed: boolean; ownId?: string; savingId: string | null;
+  onAssignRole: (uid: string, role: string) => void;
+}) => {
   const [q, setQ] = useState('');
   const filtered = users.filter(u =>
-    u.email.toLowerCase().includes(q.toLowerCase()) ||
-    (u.profile?.display_name ?? '').toLowerCase().includes(q.toLowerCase())
+    (u.email ?? '').toLowerCase().includes(q.toLowerCase()) ||
+    (u.display_name ?? '').toLowerCase().includes(q.toLowerCase())
   );
   return (
     <div className="space-y-4">
@@ -158,24 +179,24 @@ const UsersTab = ({ users, loading, onAssignRole }: { users: UserData[]; loading
       </div>
       <ScrollArea className="h-[520px]">
         <div className="space-y-2 pr-2">
-          {loading ? (
+          {loading && users.length === 0 ? (
             <p className="text-white/50 text-center py-12">Loading…</p>
+          ) : failed ? (
+            <p className="text-amber-300 text-center py-12">Users could not be loaded. Reload the page to try again.</p>
           ) : filtered.length === 0 ? (
             <p className="text-white/50 text-center py-12">No users found</p>
           ) : filtered.map(u => (
             <div key={u.id} className="flex items-center justify-between bg-white/5 rounded-lg px-4 py-3 border border-white/8">
               <div>
-                <p className="text-white font-medium text-sm">{u.profile?.display_name || '—'}</p>
-                <p className="text-white/50 text-xs">{u.email}</p>
+                <p className="text-white font-medium text-sm">{u.display_name || '—'}</p>
+                <p className="text-white/50 text-xs">{u.email ?? 'No email'}</p>
                 <p className="text-white/30 text-xs">Joined {new Date(u.created_at).toLocaleDateString()}</p>
               </div>
               <div className="flex items-center gap-3">
-                <Badge className="bg-blue-500/15 text-blue-300 border-blue-500/20 text-xs">
-                  {u.role?.role || 'user'}
-                </Badge>
-                <Select onValueChange={role => onAssignRole(u.id, role)}>
-                  <SelectTrigger className="w-28 h-7 bg-white/5 border-white/15 text-white text-xs">
-                    <SelectValue placeholder="Role…" />
+                {u.id === ownId && <span className="text-white/40 text-xs">You</span>}
+                <Select value={u.role} disabled={u.id === ownId || savingId !== null} onValueChange={role => onAssignRole(u.id, role)}>
+                  <SelectTrigger aria-label={`Role for ${u.email ?? u.display_name ?? 'user'}`} className="w-28 h-7 bg-white/5 border-white/15 text-white text-xs">
+                    <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
                     {['user', 'moderator', 'admin'].map(r => (
@@ -1121,6 +1142,10 @@ const Admin = () => {
   const [activeTab, setActiveTab] = useState('overview');
   const [users, setUsers] = useState<UserData[]>([]);
   const [userLoading, setUserLoading] = useState(false);
+  const [usersFailed, setUsersFailed] = useState(false);
+  const [savingId, setSavingId] = useState<string | null>(null);
+  const [health, setHealth] = useState<Health | null>(null);
+  const [healthError, setHealthError] = useState(false);
   const [stats, setStats] = useState<SystemStats>({
     total_users: 0, active_subscriptions: 0, total_conversations: 0, storage_usage: '—',
   });
@@ -1150,38 +1175,40 @@ const Admin = () => {
     } catch { /* silent */ }
   }, []);
 
-  const fetchUsers = useCallback(async () => {
-    setUserLoading(true);
-    try {
-      const [{ data: profiles }, { data: roles }] = await Promise.all([
-        supabase.from('profiles').select('user_id, display_name, base_currency, created_at'),
-        supabase.from('user_roles').select('user_id, role'),
-      ]);
-      const { data: authData } = await supabase.auth.admin.listUsers().catch(() => ({ data: null }));
-      if (authData?.users) {
-        setUsers(authData.users.map(au => ({
-          id: au.id, email: au.email || '—', created_at: au.created_at,
-          profile: profiles?.find(p => p.user_id === au.id),
-          role: roles?.find(r => r.user_id === au.id),
-        })));
-      } else if (profiles) {
-        setUsers(profiles.map(p => ({
-          id: p.user_id, email: '(auth restricted)', created_at: p.created_at,
-          profile: p, role: roles?.find(r => r.user_id === p.user_id),
-        })));
-      }
-    } catch { toast.error('Failed to load users'); }
-    finally { setUserLoading(false); }
+  const fetchHealth = useCallback(async () => {
+    setHealth(null);
+    setHealthError(false);
+    const { data, error } = await supabase.functions.invoke('admin-stats', { body: { action: 'health' } });
+    if (error || !data?.health) setHealthError(true);
+    else setHealth(data.health);
   }, []);
 
+  const fetchUsers = useCallback(async () => {
+    setUserLoading(true);
+    const { data, error } = await supabase.functions.invoke('admin-stats', { body: { action: 'users' } });
+    setUsersFailed(!!error || !data?.users);
+    if (data?.users) setUsers(data.users);
+    setUserLoading(false);
+  }, []);
+
+  const admin = isAdmin();
   useEffect(() => {
-    if (user && isAdmin()) { fetchStats(); fetchUsers(); }
-  }, [user, isAdmin, fetchStats, fetchUsers]);
+    if (user?.id && admin) { fetchStats(); fetchUsers(); fetchHealth(); }
+  }, [user?.id, admin, fetchStats, fetchUsers, fetchHealth]);
 
   const assignRole = async (userId: string, role: string) => {
-    await supabase.from('user_roles').upsert({ user_id: userId, role: role as any });
-    toast.success('Role updated');
-    fetchUsers();
+    setSavingId(userId);
+    const { data, error } = await supabase.functions.invoke('admin-stats', {
+      body: { action: 'set_role', user_id: userId, role },
+    });
+    setSavingId(null);
+    if (error || data?.role !== role) {
+      toast.error('The role was not changed. Please try again.');
+      fetchUsers();
+      return;
+    }
+    setUsers(prev => prev.map(u => (u.id === userId ? { ...u, role: data.role } : u)));
+    toast.success(`Role changed to ${role}`);
   };
 
   if (roleLoading) return (
@@ -1253,8 +1280,8 @@ const Admin = () => {
 
         {/* Content */}
         <div className="px-8 py-6">
-          {activeTab === 'overview'  && <OverviewTab stats={stats} onRefresh={() => { fetchStats(); fetchUsers(); }} />}
-          {activeTab === 'users'     && <UsersTab users={users} loading={userLoading} onAssignRole={assignRole} />}
+          {activeTab === 'overview'  && <OverviewTab stats={stats} health={health} healthError={healthError} onRefresh={() => { fetchStats(); fetchUsers(); fetchHealth(); }} />}
+          {activeTab === 'users'     && <UsersTab users={users} loading={userLoading} failed={usersFailed} ownId={user?.id} savingId={savingId} onAssignRole={assignRole} />}
           {activeTab === 'support'   && <SupportTab />}
           {activeTab === 'features'  && <FeaturesTab />}
           {activeTab === 'packages'  && <PackagesTab intervals={intervals} setIntervals={setIntervals} />}

@@ -1,7 +1,7 @@
 import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
-import Stripe from "https://esm.sh/stripe@18.5.0";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.57.2";
 import { corsHeadersFor } from "../_shared/cors.ts";
+import { fetchPlan, savePlan } from "../_shared/stripe-plan.ts";
 
 const logStep = (step: string, details?: any) => {
   const detailsStr = details ? ` - ${JSON.stringify(details)}` : '';
@@ -38,123 +38,20 @@ serve(async (req) => {
     if (userError) throw new Error(`Authentication error: ${userError.message}`);
     const user = userData.user;
     if (!user?.email) throw new Error("User not authenticated or email not available");
-    logStep("User authenticated", { userId: user.id, email: user.email });
+    logStep("User authenticated", { userId: user.id });
 
-    const stripe = new Stripe(stripeKey, { apiVersion: "2025-08-27.basil" });
-    const customers = await stripe.customers.list({ email: user.email, limit: 1 });
-    
-    if (customers.data.length === 0) {
-      logStep("No customer found, user is not subscribed");
-      return new Response(JSON.stringify({ 
-        subscribed: false,
-        inTrial: false,
-        plan: null,
-        subscriptionEnd: null
-      }), {
-        headers: { ...corsHeaders, "Content-Type": "application/json" },
-        status: 200,
-      });
-    }
-
-    const customerId = customers.data[0].id;
-    logStep("Found Stripe customer", { customerId });
-
-    const subscriptions = await stripe.subscriptions.list({
-      customer: customerId,
-      status: "active",
-      limit: 1,
-    });
-
-    if (subscriptions.data.length === 0) {
-      // Check for trialing subscriptions
-      const trialingSubscriptions = await stripe.subscriptions.list({
-        customer: customerId,
-        status: "trialing",
-        limit: 1,
-      });
-
-      if (trialingSubscriptions.data.length > 0) {
-        const subscription = trialingSubscriptions.data[0];
-        const subscriptionEnd = new Date(subscription.current_period_end * 1000).toISOString();
-        const trialEnd = subscription.trial_end ? new Date(subscription.trial_end * 1000).toISOString() : null;
-        const priceId = subscription.items.data[0].price.id;
-        
-        // Determine plan based on price ID
-        let plan = 'monthly';
-        if (priceId === 'price_1S8Q7ZDlAGsKyGn8w97rsZ5B') {
-          plan = 'annual';
-        }
-
-        logStep("Trial subscription found", { subscriptionId: subscription.id, trialEnd, plan });
-        return new Response(JSON.stringify({
-          subscribed: true,
-          inTrial: true,
-          plan,
-          subscriptionEnd,
-          trialEnd
-        }), {
-          headers: { ...corsHeaders, "Content-Type": "application/json" },
-          status: 200,
-        });
-      }
-
-      // Check for past_due subscriptions — payment failed but still in grace period
-      const pastDueSubscriptions = await stripe.subscriptions.list({
-        customer: customerId,
-        status: "past_due",
-        limit: 1,
-      });
-
-      if (pastDueSubscriptions.data.length > 0) {
-        const subscription = pastDueSubscriptions.data[0];
-        const subscriptionEnd = new Date(subscription.current_period_end * 1000).toISOString();
-        const priceId = subscription.items.data[0].price.id;
-        let plan = 'monthly';
-        if (priceId === 'price_1S8Q7ZDlAGsKyGn8w97rsZ5B') {
-          plan = 'annual';
-        }
-        logStep("Past-due subscription found", { subscriptionId: subscription.id, plan });
-        return new Response(JSON.stringify({
-          subscribed: true,
-          inTrial: false,
-          paymentIssue: true,   // frontend uses this to show "update payment" banner
-          plan,
-          subscriptionEnd
-        }), {
-          headers: { ...corsHeaders, "Content-Type": "application/json" },
-          status: 200,
-        });
-      }
-
-      logStep("No active, trial, or past-due subscription found");
-      return new Response(JSON.stringify({
-        subscribed: false,
-        inTrial: false,
-        plan: null,
-        subscriptionEnd: null
-      }), {
-        headers: { ...corsHeaders, "Content-Type": "application/json" },
-        status: 200,
-      });
-    }
-
-    const subscription = subscriptions.data[0];
-    const subscriptionEnd = new Date(subscription.current_period_end * 1000).toISOString();
-    const priceId = subscription.items.data[0].price.id;
-    
-    // Determine plan based on price ID
-    let plan = 'monthly';
-    if (priceId === 'price_1S8Q7ZDlAGsKyGn8w97rsZ5B') {
-      plan = 'annual';
-    }
-
-    logStep("Active subscription found", { subscriptionId: subscription.id, endDate: subscriptionEnd, plan });
+    const plan = await fetchPlan(stripeKey, user.email);
+    await savePlan(supabaseClient, user.id, plan);
+    logStep("Plan checked", { tier: plan?.tier ?? null, status: plan?.status ?? null });
 
     return new Response(JSON.stringify({
-      subscribed: true,
-      inTrial: false,
-      plan,
-      subscriptionEnd
+      subscribed: !!plan,
+      inTrial: plan?.status === "trialing",
+      paymentIssue: plan?.status === "past_due", // frontend shows the "update payment" banner
+      plan: plan?.interval ?? null,
+      tier: plan?.tier ?? null,
+      subscriptionEnd: plan?.periodEnd ?? null,
+      trialEnd: plan?.status === "trialing" ? plan.trialEnd : null,
     }), {
       headers: { ...corsHeaders, "Content-Type": "application/json" },
       status: 200,

@@ -35,18 +35,10 @@ export const useRoles = () => {
         .from('user_roles')
         .select('role')
         .eq('user_id', user!.id)
-        .single();
+        .maybeSingle();
 
-      if (error) {
-        if (error.code === 'PGRST116') {
-          // No role found, default to 'user'
-          setUserRole('user');
-        } else {
-          throw error;
-        }
-      } else {
-        setUserRole(data.role);
-      }
+      if (error) throw error;
+      setUserRole(data?.role ?? 'user');
     } catch (error) {
       console.error('Error fetching user role:', error);
       toast.error(bi('تعذّر تحميل صلاحياتك', 'Couldn\'t load your permissions'));
@@ -74,37 +66,12 @@ export const useRoles = () => {
   const isAdmin = useCallback((): boolean => userRole === 'admin', [userRole]);
   const isModerator = useCallback((): boolean => userRole === 'moderator', [userRole]);
 
-  const assignRole = async (userId: string, role: AppRole) => {
-    try {
-      const { error } = await supabase
-        .from('user_roles')
-        .upsert({
-          user_id: userId,
-          role: role,
-        });
-
-      if (error) throw error;
-
-      toast.success(`Role ${role} assigned successfully`);
-      
-      // Refresh current user's role if updating own role
-      if (userId === user?.id) {
-        await fetchUserRole();
-      }
-    } catch (error) {
-      console.error('Error assigning role:', error);
-      toast.error(bi('تعذّر تعيين الصلاحية', 'Couldn\'t assign the role'));
-      throw error;
-    }
-  };
-
   return {
     userRole,
     loading,
     hasRole,
     isAdmin,
     isModerator,
-    assignRole,
     refetch: fetchUserRole,
   };
 };

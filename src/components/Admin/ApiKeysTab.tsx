@@ -3,6 +3,7 @@ import { toast } from 'sonner';
 import { supabase } from '@/integrations/supabase/client';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { keyResult, type CheckState } from '@/lib/providerStatus';
 
 type Provider = 'openai' | 'gemini';
 type Status = Record<Provider, { last4: string } | null>;
@@ -37,15 +38,16 @@ export const ApiKeysTab = () => {
   const run = async (provider: Provider, action: 'save' | 'test') => {
     setBusy(provider);
     try {
-      const out = await call<{ ok: boolean }>(action === 'save'
+      const { state } = await call<{ state: CheckState }>(action === 'save'
         ? { action, provider, key: drafts[provider] }
         : { action, provider });
-      if (!out.ok) toast.error('The provider rejected this key');
-      else toast.success(action === 'save' ? 'Key saved and confirmed' : 'Key works');
+      const { tone, text } = keyResult(state, action === 'save');
+      toast[tone](text);
       if (action === 'save') { setDrafts(d => ({ ...d, [provider]: '' })); await refresh(); }
     } catch (err) {
       const code = (err as Error).message;
       toast.error(code === 'rejected_by_provider' ? 'The provider rejected this key. Nothing was saved.'
+        : code === 'provider_unreachable' ? 'The provider did not answer, so nothing was saved. Please try again.'
         : code === 'invalid_key' ? 'That does not look like an API key'
         : 'Something went wrong. Please try again.');
     } finally { setBusy(null); }

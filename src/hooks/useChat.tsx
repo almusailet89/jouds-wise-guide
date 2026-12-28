@@ -3,6 +3,7 @@ import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from './useAuth';
 import { useToast } from './use-toast';
 import { useLanguage } from './useLanguage';
+import { hourlyLimitNotice } from '@/lib/hourlyLimit';
 
 // ─── Arabic + English sentence splitter for voice TTS pipeline ───────────────
 // Splits text into natural spoken units, groups short fragments, strips markdown.
@@ -276,7 +277,15 @@ export const useChat = () => {
         headers: { Authorization: `Bearer ${session.access_token}` },
       });
 
-      if (error) throw error;
+      if (error) {
+        const res = (error as { context?: Response }).context;
+        const limited = res?.status === 429 ? await res.json().catch(() => null) : null;
+        if (limited?.error === 'rate_limited') {
+          toast(hourlyLimitNotice(limited, lang));
+          return;
+        }
+        throw error;
+      }
 
       const aiText: string = data?.message || 'مرحباً، أنا جود. كيف يمكنني مساعدتك؟';
 
@@ -323,7 +332,7 @@ export const useChat = () => {
     } finally {
       setLoading(false);
     }
-  }, [session, loading, currentSessionId, messages, createSession, loadSessions, toast]);
+  }, [session, loading, currentSessionId, messages, createSession, loadSessions, toast, lang]);
 
   // ── Tear down TTS pipeline ─────────────────────────────────────────────────
   const teardownTtsAnalyser = useCallback(() => {
