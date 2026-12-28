@@ -177,7 +177,7 @@ const UsersTab = ({ users, loading, failed, ownId, savingId, onAssignRole }: {
             className="pl-9 bg-white/5 border-white/15 text-white placeholder-white/30" />
         </div>
       </div>
-      <ScrollArea className="h-[520px]">
+      <ScrollArea dir="ltr" className="h-[520px]">
         <div className="space-y-2 pr-2">
           {loading && users.length === 0 ? (
             <p className="text-white/50 text-center py-12">Loading…</p>
@@ -194,7 +194,7 @@ const UsersTab = ({ users, loading, failed, ownId, savingId, onAssignRole }: {
               </div>
               <div className="flex items-center gap-3">
                 {u.id === ownId && <span className="text-white/40 text-xs">You</span>}
-                <Select value={u.role} disabled={u.id === ownId || savingId !== null} onValueChange={role => onAssignRole(u.id, role)}>
+                <Select dir="ltr" value={u.role} disabled={u.id === ownId || savingId !== null} onValueChange={role => onAssignRole(u.id, role)}>
                   <SelectTrigger aria-label={`Role for ${u.email ?? u.display_name ?? 'user'}`} className="w-28 h-7 bg-white/5 border-white/15 text-white text-xs">
                     <SelectValue />
                   </SelectTrigger>
