@@ -119,14 +119,14 @@ export default function Index() {
               حيّاك الله. أنا جود.
             </h1>
             <h1 className="font-display text-3xl md:text-4xl font-semibold text-white/90 mb-4">
-              Pleasure to meet you. I'm Jood.
+              <bdi>Pleasure to meet you. I'm Jood.</bdi>
             </h1>
 
             <p dir="rtl" className="font-arabic text-white/70 text-base mb-1.5 text-right">
               {FINANCE_ENABLED ? "مال، وقت، حضور. تطبيق واحد بفهم عربي أصيل." : "وقت، مهام، حضور. تطبيق واحد بفهم عربي أصيل."}
             </p>
             <p className="text-white/60 text-sm mb-7">
-              {FINANCE_ENABLED ? "Money, time, and presence. One app that truly gets the Saudi way." : "Time, tasks, and presence. One app that truly gets the Saudi way."}
+              <bdi>{FINANCE_ENABLED ? "Money, time, and presence. One app that truly gets the Saudi way." : "Time, tasks, and presence. One app that truly gets the Saudi way."}</bdi>
             </p>
 
             <div className="flex flex-col sm:flex-row gap-3">
@@ -204,7 +204,7 @@ export default function Index() {
       <section className="container mx-auto px-4 py-14">
         <div className="text-center mb-9 entrance">
           <p className="font-medium text-sm uppercase tracking-widest mb-3" style={{ color: "hsl(var(--jood-gold-500))" }}>What Jood does</p>
-          <h2 className="font-display text-3xl md:text-4xl font-semibold mb-3">Everything. In one elegant app.</h2>
+          <h2 className="font-display text-3xl md:text-4xl font-semibold mb-3"><bdi>Everything. In one elegant app.</bdi></h2>
           <p dir="rtl" className="font-arabic text-muted-foreground text-lg">كل شي تحتاجه في مكان واحد</p>
         </div>
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
@@ -216,7 +216,7 @@ export default function Index() {
               </div>
               <p dir="rtl" className="font-arabic text-sm text-muted-foreground mb-1 text-right">{f.titleAr}</p>
               <h3 className="font-semibold text-lg mb-2">{f.titleEn}</h3>
-              <p className="text-muted-foreground text-sm leading-relaxed">{f.descEn}</p>
+              <p className="text-muted-foreground text-sm leading-relaxed"><bdi>{f.descEn}</bdi></p>
             </div>
           ))}
         </div>
@@ -226,7 +226,7 @@ export default function Index() {
       <section className="py-14" style={{ background: "hsl(var(--jood-teal-900))" }}>
         <div className="container mx-auto px-4">
           <div className="text-center mb-9 entrance">
-            <h2 className="font-display text-3xl md:text-4xl font-semibold text-white mb-2">Why JOOD?</h2>
+            <h2 className="font-display text-3xl md:text-4xl font-semibold text-white mb-2"><bdi>Why JOOD?</bdi></h2>
             <p dir="rtl" className="font-arabic text-white/60 text-lg">مصنوعة للسعودي، بفهم سعودي</p>
           </div>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-6 max-w-4xl mx-auto">
@@ -237,7 +237,7 @@ export default function Index() {
                   <w.icon className="w-5 h-5" style={{ color: "hsl(var(--jood-gold-300))" }} />
                 </div>
                 <h3 className="font-semibold text-white text-lg mb-2">{w.titleEn}</h3>
-                <p className="text-white/60 text-sm leading-relaxed">{w.descEn}</p>
+                <p className="text-white/60 text-sm leading-relaxed"><bdi>{w.descEn}</bdi></p>
               </div>
             ))}
           </div>
@@ -273,7 +273,7 @@ export default function Index() {
             </div>
           </div>
           <div className="mt-5 pt-4 border-t border-border/30 flex flex-col md:flex-row items-center justify-between gap-3 text-xs text-muted-foreground">
-            <p>© {new Date().getFullYear()} JOOD AI. All rights reserved.</p>
+            <p><bdi>© {new Date().getFullYear()} JOOD AI. All rights reserved.</bdi></p>
             <p>Private beta · Features and availability may change</p>
           </div>
         </div>
