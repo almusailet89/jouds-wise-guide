@@ -1009,9 +1009,10 @@ serve(async (req) => {
 
       // Fetch plan via subscriptions table (subscription status)
       const { data: subRow } = await supabaseClient
-        .from('subscriptions_moyasar').select('plan_id, status').eq('user_id', userId).eq('status', 'active').maybeSingle();
+        .from('subscriptions_moyasar').select('plan, status, expires_at').eq('user_id', userId).eq('status', 'paid').maybeSingle();
       // Default to essential limits; Signature plan gets higher limit
-      const isSignature = subRow?.plan_id?.includes('Signature') || subRow?.plan_id?.includes('vSc0');
+      const planIsCurrent = !!subRow && (!subRow.expires_at || new Date(subRow.expires_at) > new Date());
+      const isSignature = planIsCurrent && !!subRow.plan?.toLowerCase().includes('signature');
       const hourlyLimit = isAdminUser ? Infinity : isSignature ? 200 : 60;
 
       if (hourlyLimit !== Infinity) {
@@ -1062,7 +1063,7 @@ serve(async (req) => {
       try {
         const [profileRes, taxonomyRes, memoriesRes] = await Promise.all([
           supabaseClient.from('profiles')
-            .select('display_name, gender, phone, city, date_of_birth, bio, base_currency, working_days, weekend_days, preferred_response_style, preferred_voice_language, jood_nickname, last_pattern_analysis_at, pattern_analysis_session_count')
+            .select('display_name, gender, phone, city, date_of_birth, bio, base_currency, working_days, weekend_days, preferred_response_style, preferred_voice_language, jood_nickname')
             .eq('user_id', userId).maybeSingle(),
           supabaseClient.rpc('get_memory_taxonomy', { p_user_id: userId })
             .then((r: any) => r).catch(() => ({ data: [] })),
