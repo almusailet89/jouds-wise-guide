@@ -4,6 +4,8 @@ import { corsHeadersFor } from "../_shared/cors.ts";
 import { getProviderKey } from "../_shared/provider-keys.ts";
 import { checkElevenLabs, checkProvider, checkStripe, type CheckState } from "../_shared/provider-check.ts";
 import { fetchRevenue } from "../_shared/stripe-revenue.ts";
+import { fetchStripeSetup } from "../_shared/stripe-setup.ts";
+import { ESSENTIAL_PRICE_ID } from "../_shared/stripe-plan.ts";
 
 // ═══════════════════════════════════════════════════════════════════════════════
 // admin-stats — aggregate metrics for the founder dashboard
@@ -12,8 +14,8 @@ import { fetchRevenue } from "../_shared/stripe-revenue.ts";
 // instead. Service role runs the aggregates, but ONLY after verifying the
 // caller's JWT belongs to a user with the 'admin' role in user_roles.
 //
-// Body { action }: "stats" (default), "health", "users", or
-// "set_role" with { user_id, role }.
+// Body { action }: "stats" (default), "health", "users", "usage", "payments",
+// or "set_role" with { user_id, role }.
 // ═══════════════════════════════════════════════════════════════════════════════
 
 const ROLES = ["user", "moderator", "admin"];
@@ -62,6 +64,51 @@ async function listUsers(supabase: any) {
   }));
 }
 
+/** What the app itself recorded, plus the ElevenLabs allowance. Costs are not known here. */
+// deno-lint-ignore no-explicit-any
+async function usage(supabase: any) {
+  const d30 = new Date(Date.now() - 30 * 86400000).toISOString();
+  const messages = (role: string) =>
+    supabase.from("chat_messages").select("id", { count: "exact", head: true }).eq("role", role).gte("created_at", d30);
+  const [sent, replies, voice, elevenlabs] = await Promise.all([
+    messages("user"),
+    messages("assistant"),
+    supabase.from("voice_usage").select("sessions, engine_seconds")
+      .eq("period_month", new Date().toISOString().slice(0, 7) + "-01").limit(10000),
+    elevenLabsCharacters(Deno.env.get("ELEVENLABS_API_KEY")),
+  ]);
+  const failed = sent.error ?? replies.error ?? voice.error;
+  if (failed) throw failed;
+  const seconds = (engine: string) =>
+    // deno-lint-ignore no-explicit-any
+    voice.data.reduce((n: number, r: any) => n + Number(r.engine_seconds?.[engine] ?? 0), 0);
+  return {
+    chat: { sent_30d: sent.count ?? 0, replies_30d: replies.count ?? 0 },
+    voice: {
+      // deno-lint-ignore no-explicit-any
+      sessions_month: voice.data.reduce((n: number, r: any) => n + r.sessions, 0),
+      gemini_seconds_month: seconds("gemini"),
+      elevenlabs_seconds_month: seconds("elevenlabs"),
+    },
+    elevenlabs,
+  };
+}
+
+/** null when the key is missing or may not read its own allowance. */
+async function elevenLabsCharacters(key?: string): Promise<{ used: number; limit: number } | null> {
+  if (!key) return null;
+  try {
+    const res = await fetch("https://api.elevenlabs.io/v1/user/subscription", {
+      headers: { "xi-api-key": key }, signal: AbortSignal.timeout(8000),
+    });
+    if (!res.ok) return null;
+    const { character_count: used, character_limit: limit } = await res.json();
+    return typeof used === "number" && typeof limit === "number" ? { used, limit } : null;
+  } catch {
+    return null;
+  }
+}
+
 serve(async (req) => {
   const corsHeaders = corsHeadersFor(req);
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
@@ -99,6 +146,11 @@ serve(async (req) => {
 
     if (body.action === "health") return reply({ health: await health(supabase) });
     if (body.action === "users") return reply({ users: await listUsers(supabase) });
+    if (body.action === "usage") return reply({ usage: await usage(supabase) });
+    if (body.action === "payments") {
+      const key = Deno.env.get("STRIPE_SECRET_KEY");
+      return reply({ payments: key ? await fetchStripeSetup(key, ESSENTIAL_PRICE_ID) : null });
+    }
     if (body.action === "set_role") {
       if (typeof body.user_id !== "string" || !ROLES.includes(body.role)) return reply({ error: "invalid_request" }, 400);
       // Stops an admin locking themselves out; another admin can still do it.
@@ -120,7 +172,7 @@ serve(async (req) => {
 
     const [
       totalUsers, newUsers7d, messages30d, messages7d,
-      tasksOpen, events30d, moods30d, voiceRows, revenue,
+      tasksOpen, events30d, moods30d, voiceRows, conversations, revenue,
     ] = await Promise.all([
       cnt(supabase.from("profiles").select("*", { count: "exact", head: true })),
       cnt(supabase.from("profiles").select("*", { count: "exact", head: true }).gte("created_at", d7)),
@@ -130,6 +182,7 @@ serve(async (req) => {
       cnt(supabase.from("events").select("*", { count: "exact", head: true }).gte("created_at", d30)),
       cnt(supabase.from("mood_logs").select("*", { count: "exact", head: true }).gte("created_at", d30)),
       supabase.from("voice_usage").select("sessions").eq("period_month", new Date().toISOString().slice(0, 7) + "-01").limit(10000),
+      supabase.rpc("count_conversations"),
       // null tells the page Stripe could not be read, which is not the same as zero.
       fetchRevenue(Deno.env.get("STRIPE_SECRET_KEY") ?? "").catch((err) => {
         console.error("revenue lookup failed:", err instanceof Error ? err.message : err);
@@ -144,7 +197,7 @@ serve(async (req) => {
 
     return new Response(JSON.stringify({
       users:  { total: totalUsers, new_7d: newUsers7d, active_7d: activeUsers7d },
-      usage:  { messages_30d: messages30d, messages_7d: messages7d,
+      usage:  { conversations: conversations.error ? null : conversations.data, messages_30d: messages30d, messages_7d: messages7d,
                 voice_sessions_month: (voiceRows.data ?? []).reduce((n: number, r: any) => n + r.sessions, 0),
                 events_30d: events30d,
                 moods_30d: moods30d, open_tasks: tasksOpen },

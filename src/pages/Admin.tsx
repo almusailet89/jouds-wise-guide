@@ -18,13 +18,14 @@ import {
   LayoutDashboard, Users, MessageSquare, Package, Tag, Zap,
   PieChart, CreditCard, FileText, Search, Shield, ArrowLeft,
   Copy, RefreshCw, CheckCircle2, Clock, AlertCircle, Send,
-  TrendingUp, TrendingDown, ChevronRight, Plus, Trash2, Edit3,
-  BarChart3, Activity, Database, Bot, ToggleLeft,
+  Plus, ToggleLeft,
 } from 'lucide-react';
 import { useFeatureFlags } from '@/hooks/useFeatureFlags';
 import { cn } from '@/lib/utils';
 import { GlassCard, AnimatedNumber } from '@/components/ui/glass';
 import { ApiKeysTab } from '@/components/Admin/ApiKeysTab';
+import { PaymentsTab } from '@/components/Admin/PaymentsTab';
+import { UsageTab } from '@/components/Admin/UsageTab';
 import { KeyRound, Menu } from 'lucide-react';
 import { DirectionProvider } from '@radix-ui/react-direction';
 import { Sheet, SheetContent, SheetDescription, SheetTitle, SheetTrigger } from '@/components/ui/sheet';
@@ -56,7 +57,7 @@ interface DiscountCode {
 interface DbTicket {
   id: string; user_id: string; subject: string;
   status: 'open' | 'in_progress' | 'resolved';
-  created_at: string; updated_at: string; user_name?: string;
+  created_at: string; updated_at: string;
 }
 interface DbMessage {
   id: string; ticket_id: string; sender_role: 'user' | 'jood' | 'admin';
@@ -226,7 +227,7 @@ const UsersTab = ({ users, loading, failed, ownId, savingId, onAssignRole }: {
 };
 
 // ─── Support tab ──────────────────────────────────────────────────────────────
-const SupportTab = ({ onTicketsChanged }: { onTicketsChanged: () => void }) => {
+const SupportTab = ({ users, onTicketsChanged }: { users: UserData[]; onTicketsChanged: () => void }) => {
   const [tickets, setTickets] = useState<DbTicket[]>([]);
   const [selected, setSelected] = useState<DbTicket | null>(null);
   const [msgs, setMsgs] = useState<DbMessage[]>([]);
@@ -234,6 +235,11 @@ const SupportTab = ({ onTicketsChanged }: { onTicketsChanged: () => void }) => {
   const [loadingTickets, setLoadingTickets] = useState(true);
   const [loadingMsgs, setLoadingMsgs] = useState(false);
   const [sending, setSending] = useState(false);
+
+  const nameOf = (userId: string) => {
+    const owner = users.find(u => u.id === userId);
+    return owner?.display_name || owner?.email || 'Unknown';
+  };
 
   const loadTickets = useCallback(async () => {
     setLoadingTickets(true);
@@ -243,16 +249,7 @@ const SupportTab = ({ onTicketsChanged }: { onTicketsChanged: () => void }) => {
       .order('updated_at', { ascending: false });
     if (!ticketRows) { setLoadingTickets(false); return; }
 
-    const userIds = [...new Set(ticketRows.map(t => t.user_id))];
-    const { data: profiles } = await supabase
-      .from('profiles')
-      .select('user_id, display_name')
-      .in('user_id', userIds);
-
-    setTickets(ticketRows.map(t => ({
-      ...t,
-      user_name: profiles?.find(p => p.user_id === t.user_id)?.display_name ?? 'Unknown',
-    })));
+    setTickets(ticketRows);
     setLoadingTickets(false);
   }, []);
 
@@ -325,7 +322,7 @@ const SupportTab = ({ onTicketsChanged }: { onTicketsChanged: () => void }) => {
               selected?.id === t.id ? 'bg-white/12 border-teal-400/30' : 'bg-white/5 border-white/8 hover:bg-white/8',
             )}
           >
-            <p className="text-white text-sm font-medium leading-tight mb-1">{t.user_name}</p>
+            <p className="text-white text-sm font-medium leading-tight mb-1">{nameOf(t.user_id)}</p>
             <p className="text-white/50 text-xs mb-2 truncate">{t.subject}</p>
             <div className="flex items-center justify-between">
               <Badge className={cn('text-[9px] px-1.5 py-0', statusColor(t.status))}>
@@ -351,7 +348,7 @@ const SupportTab = ({ onTicketsChanged }: { onTicketsChanged: () => void }) => {
                 <ArrowLeft className="w-4 h-4" />
               </Button>
               <div className="min-w-0 flex-1">
-                <p className="text-white font-semibold text-sm">{selected.user_name}</p>
+                <p className="text-white font-semibold text-sm">{nameOf(selected.user_id)}</p>
                 <p className="text-white/40 text-xs">{selected.subject}</p>
               </div>
               <Select value={selected.status} onValueChange={v => {
@@ -390,7 +387,7 @@ const SupportTab = ({ onTicketsChanged }: { onTicketsChanged: () => void }) => {
                             {m.sender_role === 'jood' ? '🤖 JOOD AI' : '👤 Admin'}
                           </p>
                         )}
-                        <p className="leading-relaxed">{m.content}</p>
+                        <p dir="auto" className="leading-relaxed whitespace-pre-wrap break-words">{m.content}</p>
                         <p className="text-[9px] opacity-40 mt-1">{new Date(m.created_at).toLocaleTimeString()}</p>
                       </div>
                     </div>
@@ -539,9 +536,13 @@ const DiscountsTab = () => {
 
   const create = async () => {
     if (!form.code.trim()) { toast.error('Enter a code'); return; }
+    if (!(form.value > 0) || (form.type === 'percent' && form.value > 100)) {
+      toast.error(form.type === 'percent' ? 'Percent must be between 1 and 100' : 'Enter an amount above 0');
+      return;
+    }
     setSaving(true);
     const { data, error } = await supabase.from('discount_codes').insert({
-      code: form.code.toUpperCase(),
+      code: form.code.trim().toUpperCase(),
       type: form.type,
       value: Number(form.value),
       max_uses: form.max_uses ? Number(form.max_uses) : null,
@@ -559,7 +560,8 @@ const DiscountsTab = () => {
   };
 
   const toggleActive = async (id: string, active: boolean) => {
-    await supabase.from('discount_codes').update({ active }).eq('id', id);
+    const { error } = await supabase.from('discount_codes').update({ active }).eq('id', id);
+    if (error) { toast.error('The code was not changed. Please try again.'); return; }
     setCodes(prev => prev.map(c => c.id === id ? { ...c, active } : c));
   };
 
@@ -617,6 +619,11 @@ const DiscountsTab = () => {
         </CardContent>
       </Card>
 
+      <p role="note" className="flex gap-2 rounded-lg border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-amber-200 text-sm">
+        <AlertCircle className="w-4 h-4 mt-0.5 flex-shrink-0" aria-hidden />
+        Codes are saved here only. Checkout accepts codes made in Stripe, so customers cannot use these yet.
+      </p>
+
       {/* Code list */}
       {loading ? (
         <p className="text-white/30 text-sm text-center py-8">Loading…</p>
@@ -649,83 +656,6 @@ const DiscountsTab = () => {
   );
 };
 
-// ─── API Usage tab ────────────────────────────────────────────────────────────
-const ApiUsageTab = () => {
-  const apis = [
-    {
-      name: 'OpenAI', icon: Bot, color: 'text-emerald-400',
-      metrics: [
-        { label: 'GPT-4o tokens', value: '4.2M', cost: 'SAR 156', trend: '+12%' },
-        { label: 'GPT-4o-mini tokens', value: '18.1M', cost: 'SAR 89', trend: '+8%' },
-        { label: 'Whisper (STT)', value: '340 min', cost: 'SAR 21', trend: '+3%' },
-      ],
-      total: 'SAR 266', totalTrend: '+10%', up: true,
-    },
-    {
-      name: 'ElevenLabs', icon: Activity, color: 'text-purple-400',
-      metrics: [
-        { label: 'Majlis voice min', value: '1,240 min', cost: 'SAR 312', trend: '+22%' },
-        { label: 'TTS characters', value: '2.8M chars', cost: 'SAR 76', trend: '+5%' },
-      ],
-      total: 'SAR 388', totalTrend: '+18%', up: true,
-    },
-    {
-      name: 'Supabase', icon: Database, color: 'text-blue-400',
-      metrics: [
-        { label: 'DB reads', value: '12.4M', cost: 'SAR 0', trend: '—' },
-        { label: 'DB writes', value: '1.8M', cost: 'SAR 0', trend: '—' },
-        { label: 'Edge function invocations', value: '840K', cost: 'SAR 48', trend: '+6%' },
-        { label: 'Storage', value: '2.3 GB', cost: 'SAR 12', trend: '+1%' },
-      ],
-      total: 'SAR 60', totalTrend: '+4%', up: true,
-    },
-  ];
-
-  return (
-    <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="text-white/50 text-sm">This billing period · Updated hourly</p>
-        <p className="text-amber-300 font-bold">Total cost: SAR 714 / mo</p>
-      </div>
-      {apis.map(api => {
-        const Icon = api.icon;
-        return (
-          <Card key={api.name} className="bg-white/5 border-white/10">
-            <CardHeader className="pb-2">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  <Icon className={cn('w-4 h-4', api.color)} />
-                  <CardTitle className="text-white text-sm">{api.name}</CardTitle>
-                </div>
-                <div className="flex items-center gap-2">
-                  {api.up ? <TrendingUp className="w-3.5 h-3.5 text-red-400" /> : <TrendingDown className="w-3.5 h-3.5 text-emerald-400" />}
-                  <span className="text-white/50 text-xs">{api.totalTrend} vs last period</span>
-                  <span className="text-white font-bold text-sm">{api.total}</span>
-                </div>
-              </div>
-            </CardHeader>
-            <CardContent>
-              <div className="space-y-2">
-                {api.metrics.map(m => (
-                  <div key={m.label} className="flex flex-wrap items-center justify-between gap-x-3 py-1.5 border-b border-white/5 last:border-0">
-                    <span className="text-white/60 text-sm">{m.label}</span>
-                    <div className="flex items-center gap-3">
-                      <span className="text-white/40 text-xs">{m.value}</span>
-                      <span className="text-white/60 text-xs">{m.trend}</span>
-                      <span className="text-white text-sm font-medium w-16 text-right">{m.cost}</span>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </CardContent>
-          </Card>
-        );
-      })}
-      <p className="text-white/20 text-xs">* API costs are estimates based on published pricing. Connect billing webhooks for real-time data.</p>
-    </div>
-  );
-};
-
 // ─── Cost Model tab ───────────────────────────────────────────────────────────
 const CostModelTab = ({ stats }: { stats: SystemStats }) => {
   const [costPct, setCostPct] = useState(30);
@@ -733,8 +663,6 @@ const CostModelTab = ({ stats }: { stats: SystemStats }) => {
   const mrrDisplay = mrr > 0 ? mrr : null;
   const costBudget = Math.round(mrr * costPct / 100);
   const netRevenue = mrr - costBudget;
-  const currentCost = 714;
-  const margin = mrr > 0 ? Math.round((netRevenue / mrr) * 100) : null;
 
   return (
     <div className="space-y-6">
@@ -771,29 +699,23 @@ const CostModelTab = ({ stats }: { stats: SystemStats }) => {
             <div className="bg-red-500/10 rounded-lg p-3 text-center border border-red-500/20">
               <p className="text-red-300/60 text-xs">Cost Budget</p>
               <p className="text-red-300 font-bold">{mrrDisplay ? `SAR ${costBudget.toLocaleString()}` : '—'}</p>
-              <p className="text-red-300/40 text-xs">Actual: SAR {currentCost}</p>
+              <p className="text-red-300/60 text-xs">At your {costPct}% target</p>
             </div>
             <div className="bg-emerald-500/10 rounded-lg p-3 text-center border border-emerald-500/20">
               <p className="text-emerald-300/60 text-xs">Net Revenue</p>
               <p className="text-emerald-300 font-bold">{mrrDisplay ? `SAR ${netRevenue.toLocaleString()}` : '—'}</p>
-              <p className="text-emerald-300/40 text-xs">{margin !== null ? `${margin}% margin` : 'Pre-revenue'}</p>
+              <p className="text-emerald-300/40 text-xs">{mrrDisplay ? 'If costs stay on target' : 'Pre-revenue'}</p>
             </div>
           </div>
 
-          {currentCost > costBudget && mrrDisplay && (
-            <div className="bg-red-500/10 border border-red-500/20 rounded-lg px-4 py-3">
-              <p className="text-red-300 text-sm font-semibold flex items-center gap-2">
-                <AlertCircle className="w-4 h-4" />
-                Over budget by SAR {(currentCost - costBudget).toLocaleString()}
-              </p>
-              <p className="text-red-300/60 text-xs mt-1">Consider increasing plan prices or reducing AI model tier for Essential plan.</p>
-            </div>
-          )}
+          <p className="text-white/60 text-sm">
+            Your actual costs are not tracked here. API Usage links to each provider's own cost page.
+          </p>
 
           <div className="space-y-2 text-sm text-white/50">
             <p className="font-medium text-white/70">Recommendations at {costPct}% cost target:</p>
-            {costPct < 25 && <p>• Consider upgrading to premium AI models — margin is healthy</p>}
-            {costPct >= 25 && costPct < 40 && <p>• Current split is healthy. Monitor ElevenLabs voice usage closely.</p>}
+            {costPct < 25 && <p>• Consider upgrading to premium AI models — this target leaves room for it</p>}
+            {costPct >= 25 && costPct < 40 && <p>• This is a moderate target. Monitor ElevenLabs voice usage closely.</p>}
             {costPct >= 40 && <p>• High cost ratio — consider: model tiering (mini for Essential), Majlis minute limits enforcement, or price increase</p>}
           </div>
         </CardContent>
@@ -823,59 +745,6 @@ const FeaturesTab = () => {
             </div>
           ))}
           <p className="text-white/25 text-xs pt-2">Disabling a feature hides its tab for every user immediately — changes sync live, no redeploy needed.</p>
-        </CardContent>
-      </Card>
-    </div>
-  );
-};
-
-// ─── Payments tab ─────────────────────────────────────────────────────────────
-const PaymentsTab = () => {
-  const [methods, setMethods] = useState([
-    { key: 'card', label: 'Credit / Debit Card (Visa, Mastercard)', icon: '💳', enabled: true },
-    { key: 'mada', label: 'Mada (Saudi debit)', icon: '🟢', enabled: true },
-    { key: 'applepay', label: 'Apple Pay', icon: '🍎', enabled: false },
-    { key: 'googlepay', label: 'Google Pay', icon: '🔵', enabled: false },
-    { key: 'stc', label: 'STC Pay', icon: '📱', enabled: false },
-  ]);
-
-  return (
-    <div className="space-y-6">
-      <Card className="bg-white/5 border-white/10">
-        <CardHeader><CardTitle className="text-white text-sm">Payment Methods</CardTitle></CardHeader>
-        <CardContent className="space-y-3">
-          {methods.map(m => (
-            <div key={m.key} className="flex items-center justify-between gap-3 py-2 border-b border-white/5 last:border-0">
-              <div className="flex items-center gap-3">
-                <span className="text-lg">{m.icon}</span>
-                <span className="text-white/70 text-sm">{m.label}</span>
-              </div>
-              <Switch checked={m.enabled}
-                onCheckedChange={v => setMethods(prev => prev.map(x => x.key === m.key ? { ...x, enabled: v } : x))} />
-            </div>
-          ))}
-          <p className="text-white/25 text-xs pt-2">Payment method availability is configured via Stripe Dashboard. These toggles are tracked in admin config.</p>
-        </CardContent>
-      </Card>
-
-      <Card className="bg-white/5 border-white/10">
-        <CardHeader><CardTitle className="text-white text-sm">Stripe Configuration</CardTitle></CardHeader>
-        <CardContent className="space-y-3">
-          {[
-            { label: 'Webhook endpoint', value: 'supabase.../check-subscription', ok: true },
-            { label: 'Live mode', value: 'Active', ok: true },
-            { label: 'Customer portal', value: 'Configured', ok: true },
-            { label: 'Trial period', value: '7 days', ok: true },
-            { label: 'Currency', value: 'SAR (Saudi Riyal)', ok: true },
-          ].map(({ label, value, ok }) => (
-            <div key={label} className="flex justify-between items-center gap-3 text-sm">
-              <span className="text-white/50">{label}</span>
-              <div className="flex items-center gap-1.5">
-                {ok && <CheckCircle2 className="w-3 h-3 text-emerald-400" />}
-                <span className="text-white/80 break-words text-right">{value}</span>
-              </div>
-            </div>
-          ))}
         </CardContent>
       </Card>
     </div>
@@ -1171,13 +1040,10 @@ const Admin = () => {
   const [intervals, setIntervals] = useState<BillingInterval[]>(DEFAULT_INTERVALS);
 
   const fetchStats = useCallback(async () => {
-    const [{ data }, { count }] = await Promise.all([
-      supabase.functions.invoke('admin-stats'),
-      supabase.from('ai_interactions').select('*', { count: 'exact', head: true }),
-    ]);
+    const { data } = await supabase.functions.invoke('admin-stats');
     setStats({
       total_users: data?.users?.total,
-      total_conversations: count ?? undefined,
+      total_conversations: data?.usage?.conversations ?? undefined,
       new_users_7d: data?.users?.new_7d,
       active_users_7d: data?.users?.active_7d,
       messages_7d: data?.usage?.messages_7d,
@@ -1319,12 +1185,12 @@ const Admin = () => {
         <div className="px-4 md:px-8 py-4 md:py-6">
           {activeTab === 'overview'  && <OverviewTab stats={stats} openTickets={openTickets} health={health} healthError={healthError} onRefresh={() => { fetchStats(); fetchUsers(); fetchHealth(); fetchOpenTickets(); }} />}
           {activeTab === 'users'     && <UsersTab users={users} loading={userLoading} failed={usersFailed} ownId={user?.id} savingId={savingId} onAssignRole={assignRole} />}
-          {activeTab === 'support'   && <SupportTab onTicketsChanged={fetchOpenTickets} />}
+          {activeTab === 'support'   && <SupportTab users={users} onTicketsChanged={fetchOpenTickets} />}
           {activeTab === 'features'  && <FeaturesTab />}
           {activeTab === 'packages'  && <PackagesTab intervals={intervals} setIntervals={setIntervals} />}
           {activeTab === 'discounts' && <DiscountsTab />}
           {activeTab === 'keys'      && <ApiKeysTab />}
-          {activeTab === 'api'       && <ApiUsageTab />}
+          {activeTab === 'api'       && <UsageTab />}
           {activeTab === 'costs'     && <CostModelTab stats={stats} />}
           {activeTab === 'payments'  && <PaymentsTab />}
           {activeTab === 'legal'     && <LegalTab />}

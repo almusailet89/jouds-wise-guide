@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { BookHeart, Shield, Link2, Bell, CalendarDays, Mic2, UserCog, Lock } from 'lucide-react';
+import { BookHeart, Shield, Link2, Bell, CalendarDays, Mic2, UserCog, LifeBuoy } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useLanguage } from '@/hooks/useLanguage';
 import { useRoles } from '@/hooks/useRoles';
@@ -10,9 +10,10 @@ import SecurityCenter from '@/components/Security/SecurityCenter';
 import IntegrationsHub from '@/components/Settings/IntegrationsHub';
 import CalendarSettings from '@/components/Settings/CalendarSettings';
 import NotificationPrefs from '@/components/Notifications/NotificationPrefs';
+import SupportCenter from '@/components/Settings/SupportCenter';
 import VoiceSettings from '@/components/Settings/VoiceSettings';
 
-type SettingsTab = 'profile' | 'voice' | 'memory' | 'calendar' | 'security' | 'integrations' | 'notifications';
+type SettingsTab = 'profile' | 'voice' | 'memory' | 'calendar' | 'security' | 'integrations' | 'notifications' | 'support';
 
 interface SettingsHubProps {
   onNavigate?: (tab: string) => void;
@@ -32,6 +33,7 @@ const SettingsHub: React.FC<SettingsHubProps> = ({ onNavigate, onOpenProfile }) 
     { value: 'integrations',  label: t('settings.tab.integrations'),              icon: Link2 },
     { value: 'notifications', label: t('settings.tab.notifications'),             icon: Bell },
     { value: 'security',      label: t('settings.tab.security'),                  icon: Shield },
+    { value: 'support',       label: lang === 'ar' ? 'المساعدة' : 'Help',         icon: LifeBuoy },
   ];
   const TABS = tabs.filter(tab => !tab.adminOnly || isAdmin());
 
@@ -93,6 +95,7 @@ const SettingsHub: React.FC<SettingsHubProps> = ({ onNavigate, onOpenProfile }) 
           {active === 'integrations'  && <IntegrationsHub />}
           {active === 'notifications' && <NotificationPrefs />}
           {active === 'security'      && <SecurityCenter />}
+          {active === 'support'       && <SupportCenter />}
         </motion.div>
       </AnimatePresence>
     </div>

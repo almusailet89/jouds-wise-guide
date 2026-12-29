@@ -645,6 +645,10 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      create_support_ticket: {
+        Args: { p_subject: string; p_message: string }
+        Returns: string
+      }
       get_portfolio_summary: {
         Args: { user_uuid: string }
         Returns: {
