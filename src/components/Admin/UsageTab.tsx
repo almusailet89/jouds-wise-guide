@@ -14,7 +14,7 @@ const minutes = (seconds: number) => `${n(Math.round(seconds / 6) / 10)} min`;
 
 /** Usage the app recorded itself. Costs live with each provider, so we link there instead of guessing. */
 export const UsageTab = () => {
-  const { data: usage, failed, reload } = useAdminAction<Usage>('usage');
+  const { data: usage, failed, reload } = useAdminAction<Usage>('usage_report');
   if (!usage) return <AdminLoadState failed={failed} onRetry={reload} />;
 
   const cards = [

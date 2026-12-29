@@ -14,7 +14,7 @@ import { ESSENTIAL_PRICE_ID } from "../_shared/stripe-plan.ts";
 // instead. Service role runs the aggregates, but ONLY after verifying the
 // caller's JWT belongs to a user with the 'admin' role in user_roles.
 //
-// Body { action }: "stats" (default), "health", "users", "usage", "payments",
+// Body { action }: "stats" (default), "health", "users", "usage_report", "payments",
 // or "set_role" with { user_id, role }.
 // ═══════════════════════════════════════════════════════════════════════════════
 
@@ -146,7 +146,7 @@ serve(async (req) => {
 
     if (body.action === "health") return reply({ health: await health(supabase) });
     if (body.action === "users") return reply({ users: await listUsers(supabase) });
-    if (body.action === "usage") return reply({ usage: await usage(supabase) });
+    if (body.action === "usage_report") return reply({ usage_report: await usage(supabase) });
     if (body.action === "payments") {
       const key = Deno.env.get("STRIPE_SECRET_KEY");
       return reply({ payments: key ? await fetchStripeSetup(key, ESSENTIAL_PRICE_ID) : null });

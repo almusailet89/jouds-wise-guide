@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { supabase } from '@/integrations/supabase/client';
 
 /** Loads one section of the admin-stats function. The reply is keyed by the action's name. */
-export function useAdminAction<T>(action: 'usage' | 'payments') {
+export function useAdminAction<T>(action: 'usage_report' | 'payments') {
   const [data, setData] = useState<T | null>(null);
   const [failed, setFailed] = useState(false);
 
